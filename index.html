@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boilboard — Sketch Animation Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Modular Stylesheets -->
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/layout.css">
+    <link rel="stylesheet" href="styles/inspector.css">
+    <link rel="stylesheet" href="styles/modals.css">
+
+    <!-- External & Vendored Libraries -->
+    <script src="lib/jszip.min.js" defer></script>
+    <script src="lib/gif.js" defer></script>
+    <script src="lib/gif.worker.data.js" defer></script>
+
+    <!-- Application Modules -->
+    <script src="src/dom.js" defer></script>
+    <script src="src/state.js" defer></script>
+    <script src="src/utils.js" defer></script>
+    <script src="src/history.js" defer></script>
+    <script src="src/layers.js" defer></script>
+    <script src="src/renderer.js" defer></script>
+    <script src="src/drawing.js" defer></script>
+    <script src="src/viewport.js" defer></script>
+    <script src="src/styleEditor.js" defer></script>
+    <script src="src/animation.js" defer></script>
+    <script src="src/persistence.js" defer></script>
+    <script src="src/exporter.js" defer></script>
+    <script src="src/reference.js" defer></script>
+    <script src="src/pathEditor.js" defer></script>
+    <script src="src/main.js" defer></script>
+</head>
+<body>
+    <!-- Modals -->
+    <div id="modalOverlay" class="modal-overlay"></div>
+
+    <div id="confirmOverlay" class="modal-overlay"></div>
+    <div id="confirmModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+        <h2 id="confirmModalTitle">Confirm action</h2>
+        <div class="modal-content">
+            <p id="confirmModalMessage"></p>
+        </div>
+        <div class="modal-actions">
+            <button id="confirmModalCancelBtn">Cancel</button>
+            <button id="confirmModalOkBtn">Continue</button>
+        </div>
+    </div>
+
+    <div id="styleNameOverlay" class="modal-overlay"></div>
+    <div id="styleNameModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="styleNameModalTitle">
+        <h2 id="styleNameModalTitle">New style preset</h2>
+        <div class="modal-content">
+            <div class="modal-field">
+                <label class="modal-field-label" for="styleNameInput">Preset name</label>
+                <input type="text" id="styleNameInput" placeholder="My Sketch Style" maxlength="40">
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button id="styleNameCancelBtn" type="button">Cancel</button>
+            <button id="styleNameSaveBtn" type="button">Save preset</button>
+        </div>
+    </div>
+
+    <div id="helpOverlay" class="modal-overlay"></div>
+    <div id="helpModal" class="modal help-modal" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+        <div class="help-modal-header">
+            <div class="help-modal-title-wrap">
+                <span class="help-badge" aria-hidden="true">?</span>
+                <div>
+                    <h2 id="helpModalTitle">Boilboard Help</h2>
+                    <p class="help-subtitle">Guide, keyboard shortcuts, and studio tips</p>
+                </div>
+            </div>
+            <button id="helpCloseBtn" type="button" class="help-close-btn" title="Close help (Esc)" aria-label="Close help">×</button>
+        </div>
+
+        <div class="help-tabs" role="tablist" aria-label="Help sections">
+            <button type="button" class="help-tab active" role="tab" aria-selected="true" data-help-tab="guide">Quick Guide</button>
+            <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="shortcuts">Shortcuts</button>
+            <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="styles">Styles &amp; FX</button>
+            <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="tips">Tips &amp; Info</button>
+        </div>
+
+        <div class="help-body">
+            <!-- Tab 1: Quick Guide -->
+            <div class="help-panel active" role="tabpanel" data-help-panel="guide">
+                <div class="help-guide-list">
+                    <div class="help-step-card">
+                        <span class="help-step-num">1</span>
+                        <div>
+                            <h4>Draw &amp; Layer</h4>
+                            <p>Sketch with <strong>Brush</strong> (<kbd>B</kbd>) or <strong>Eraser</strong> (<kbd>E</kbd>). Hold <kbd>Shift</kbd> while dragging to draw straight lines, toggle <strong>Pen</strong> for stylus pressure, and stack layers with independent styles and opacity.</p>
+                        </div>
+                    </div>
+                    <div class="help-step-card">
+                        <span class="help-step-num">2</span>
+                        <div>
+                            <h4>Preview &amp; Tune Line Boil</h4>
+                            <p>Switch to <strong>Style Preview</strong> in the top bar to see stylized frames live and step through them with <strong>&lt; Frame 1 / N &gt;</strong>. Adjust <strong>Loop frames</strong> and <strong>Boil seed</strong> for seamless loops, and click <kbd>↺</kbd> on any row to reset a single parameter.</p>
+                        </div>
+                    </div>
+                    <div class="help-step-card">
+                        <span class="help-step-num">3</span>
+                        <div>
+                            <h4>Edit Paths &amp; Nodes</h4>
+                            <p>Open <strong>Path Editor</strong> (<kbd>P</kbd>) to inspect active layer connectors. Drag nodes to reshape, drag a connector to move a path, adjust <strong>Density</strong> to simplify or subdivide, add/delete nodes, or use <strong>Connect</strong> to link nodes into a new path.</p>
+                        </div>
+                    </div>
+                    <div class="help-step-card">
+                        <span class="help-step-num">4</span>
+                        <div>
+                            <h4>Trace Reference Images</h4>
+                            <p>Click <strong>Ref</strong> to load a tracing image (never included in exports). Use the bottom-left HUD to adjust opacity, toggle on-canvas <strong>Move / Resize / Rotate</strong> handles, or open <strong>⚙</strong> for Fit, Fill, Stretch, 1:1, Flip, and B&amp;W.</p>
+                        </div>
+                    </div>
+                    <div class="help-step-card">
+                        <span class="help-step-num">5</span>
+                        <div>
+                            <h4>Animate &amp; Export Offline</h4>
+                            <p>Press <kbd>Enter</kbd> to play or stop animation. Toggle <strong>Alpha</strong> for transparent backgrounds (full smooth alpha in <strong>PNG Frames</strong> &amp; <strong>WebM</strong>; 1-bit binary transparency in <strong>GIF</strong>), set duration, and export completely offline.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 2: Shortcuts -->
+            <div class="help-panel" role="tabpanel" data-help-panel="shortcuts">
+                <div class="help-shortcuts-grid">
+                    <div class="help-sc-group">
+                        <h4>Tools &amp; Drawing</h4>
+                        <div class="help-sc-row"><span>Brush tool</span><kbd>B</kbd></div>
+                        <div class="help-sc-row"><span>Eraser tool</span><kbd>E</kbd></div>
+                        <div class="help-sc-row"><span>Path Editor tool</span><kbd>P</kbd></div>
+                        <div class="help-sc-row"><span>Hand pan tool</span><kbd>H</kbd></div>
+                        <div class="help-sc-row"><span>Eyedropper color picker</span><kbd>I</kbd></div>
+                        <div class="help-sc-row"><span>Brush / Eraser size</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
+                        <div class="help-sc-row"><span>Draw straight line</span><span><kbd>Shift</kbd> + Drag</span></div>
+                    </div>
+
+                    <div class="help-sc-group">
+                        <h4>Canvas &amp; Playback</h4>
+                        <div class="help-sc-row"><span>Play / Stop animation</span><kbd>Enter</kbd></div>
+                        <div class="help-sc-row"><span>Pan canvas</span><span><kbd>Space</kbd> + Drag</span></div>
+                        <div class="help-sc-row"><span>Pan (alternate)</span><span>Middle Drag</span></div>
+                        <div class="help-sc-row"><span>Zoom at cursor</span><span><kbd>Ctrl</kbd> + Scroll</span></div>
+                        <div class="help-sc-row"><span>Zoom in / out</span><span><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd></span></div>
+                        <div class="help-sc-row"><span>Reset zoom &amp; pan</span><span><kbd>Ctrl</kbd> + <kbd>0</kbd></span></div>
+                        <div class="help-sc-row"><span>Undo / Redo</span><span><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Y</kbd> · <kbd>⇧Z</kbd></span></div>
+                    </div>
+
+                    <div class="help-sc-group">
+                        <h4>Path Editor</h4>
+                        <div class="help-sc-row"><span>Move / resize / rotate path</span><span>Drag box / handles</span></div>
+                        <div class="help-sc-row"><span>Free corner / snap 15° rot</span><span><kbd>Shift</kbd> + Handle</span></div>
+                        <div class="help-sc-row"><span>Duplicate selected path</span><span><kbd>Ctrl</kbd> + <kbd>D</kbd></span></div>
+                        <div class="help-sc-row"><span>Insert node on connector</span><span>Double-Click</span></div>
+                        <div class="help-sc-row"><span>Delete selected node/path</span><kbd>Del</kbd></div>
+                        <div class="help-sc-row"><span>Nudge selected node/path</span><span><kbd>↑↓←→</kbd> / <kbd>Shift</kbd></span></div>
+                        <div class="help-sc-row"><span>Finish Connect chain</span><span><kbd>Enter</kbd> / Dbl / R-Click</span></div>
+                        <div class="help-sc-row"><span>Cancel / Deselect</span><kbd>Esc</kbd></div>
+                    </div>
+
+                    <div class="help-sc-group">
+                        <h4>Reference &amp; General</h4>
+                        <div class="help-sc-row"><span>Nudge Ref (Edit mode)</span><span><kbd>↑↓←→</kbd> / <kbd>Shift</kbd></span></div>
+                        <div class="help-sc-row"><span>Snap Ref rotation 15°</span><span><kbd>Shift</kbd> + Rotate</span></div>
+                        <div class="help-sc-row"><span>Free center drag (no snap)</span><span><kbd>Alt</kbd> + Drag</span></div>
+                        <div class="help-sc-row"><span>Invert aspect lock</span><span><kbd>Shift</kbd> + Corner</span></div>
+                        <div class="help-sc-row"><span>Exit Ref Edit mode</span><span><kbd>Esc</kbd> / <kbd>Enter</kbd></span></div>
+                        <div class="help-sc-row"><span>Toggle Help window</span><kbd>?</kbd></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 3: Styles & FX -->
+            <div class="help-panel" role="tabpanel" data-help-panel="styles">
+                <div class="help-fx-grid">
+                    <div class="help-fx-block">
+                        <h4>Built-in Presets (9)</h4>
+                        <ul class="help-list">
+                            <li><strong>Ink Pen</strong> — Crisp calligraphic pen with tapered ends.</li>
+                            <li><strong>Chisel Marker</strong> — Broad angled ribbon with thick/thin turns.</li>
+                            <li><strong>Charcoal</strong> — Dry, gritty vine charcoal with paper tooth.</li>
+                            <li><strong>Watercolor</strong> — Translucent wet glaze with dried pigment rims.</li>
+                            <li><strong>Stipple</strong> — Animated pointillist ink dotwork.</li>
+                            <li><strong>Scratchy Etch</strong> — Angular dry-nib etching &amp; cross-scratches.</li>
+                            <li><strong>Neon Glow</strong> — Luminous halo with white-hot core (best on dark BG).</li>
+                            <li><strong>VHS Glitch</strong> — RGB chromatic split &amp; horizontal scan-tear jitter.</li>
+                            <li><strong>Wild Splatter</strong> — Kinetic expressive lines &amp; flung ink droplets.</li>
+                        </ul>
+                    </div>
+                    <div class="help-fx-block">
+                        <h4>Texture &amp; Stylized FX</h4>
+                        <ul class="help-list">
+                            <li><strong>End taper %</strong> — Thins start and end tails of every stroke.</li>
+                            <li><strong>Chisel nib %</strong> — Broad angled flat-nib ribbon width variation.</li>
+                            <li><strong>Paper grain %</strong> — Dry powdery texture speckles along the stroke.</li>
+                            <li><strong>Line breakup %</strong> — Natural pen skips and dry-brush gaps.</li>
+                            <li><strong>Ink splatter %</strong> — Organic flung droplets around expressive strokes.</li>
+                            <li><strong>Neon glow %</strong> — Multi-pass outer aura + hot inner filament.</li>
+                            <li><strong>Chromatic %</strong> — Red/cyan RGB offset passes &amp; glitch tears.</li>
+                            <li><strong>Watercolor %</strong> — Translucent blooms + crisp wet-edge backrun.</li>
+                            <li><strong>Stipple dots %</strong> — Replaces solid core with shimmering dotwork.</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="help-fx-block" style="margin-top: 12px;">
+                    <h4>Core Style Editor Sections</h4>
+                    <ul class="help-list">
+                        <li><strong>Motion &amp; Path</strong> — Animation FPS, Loop frames, Boil seed, Redraws, Path fidelity %, and Path random.</li>
+                        <li><strong>Stroke &amp; Jitter</strong> — Opacity, Line cap (Round / Square / Pointy), Offset min/max, Weight min/max, and Line extension.</li>
+                        <li><strong>Wave &amp; Curve</strong> — Smooth joins toggle, Curve amount, Curve frequency, and Phase random for organic wavy lines.</li>
+                        <li><strong>Rotation</strong> — Per-segment angle jitter (Angle min/max), Pivot position %, Pivot random, and Angle random.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Tab 4: Tips & Info -->
+            <div class="help-panel" role="tabpanel" data-help-panel="tips">
+                <div class="help-tips-list">
+                    <div class="help-tip-item">
+                        <strong>Mix styles per layer</strong>
+                        <p>Each layer stores its own preset and opacity. Changing a preset updates the <em>currently active</em> layer, so click <strong>+</strong> to add a new layer first, then switch its preset (for example, <strong>Watercolor</strong> below and <strong>Ink Pen</strong> on top).</p>
+                    </div>
+                    <div class="help-tip-item">
+                        <strong>Control boil energy with Path Density</strong>
+                        <p>With <strong>Path fidelity %</strong> at 100%, strokes follow every node closely. Use <strong>Path Editor → Density</strong> to simplify a freehand curve down to fewer nodes for bold, geometric animation boil.</p>
+                    </div>
+                    <div class="help-tip-item">
+                        <strong>Dark canvas &amp; transparent exports</strong>
+                        <p>Set <strong>BG</strong> near-black (e.g. <code>#0e1015</code>) with bright ink so <strong>Neon Glow</strong> and <strong>VHS Glitch</strong> pop. When exporting with <strong>Alpha</strong> enabled, use <strong>PNG Frames</strong> or <strong>WebM</strong> for smooth semi-transparent glows/washes (<strong>GIF</strong> supports 1-bit binary transparency only).</p>
+                    </div>
+                    <div class="help-tip-item">
+                        <strong>100% Local &amp; Offline</strong>
+                        <p>Your work auto-saves in your browser's local storage and exports run entirely on your device. Use <strong>Save</strong> to back up portable <code>.drawapp</code> project files anytime.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="newCanvasModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="newCanvasModalTitle">
+        <h2 id="newCanvasModalTitle">New canvas</h2>
+        <div class="modal-content">
+            <div class="modal-field">
+                <label class="modal-field-label" for="drawingNameInput">Drawing name</label>
+                <input type="text" id="drawingNameInput" placeholder="Untitled Drawing">
+            </div>
+            <div class="resolution-options">
+                <label><input type="radio" name="resolutionType" value="preset" checked> Preset</label>
+                <select id="presetResolutionSelect">
+                    <option value="800x800">800 × 800 (Square)</option>
+                    <option value="720x480">720 × 480 (SD 4:3)</option>
+                    <option value="960x540">960 × 540 (qHD 16:9)</option>
+                    <option value="1280x720">1280 × 720 (HD 16:9)</option>
+                    <option value="1000x1000">1000 × 1000 (Square)</option>
+                    <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                </select>
+            </div>
+            <div class="resolution-options">
+                <label><input type="radio" name="resolutionType" value="custom"> Custom</label>
+                <div class="custom-inputs">
+                    <input type="number" id="customWidthInput" min="100" max="2000" placeholder="Width" disabled>
+                    <span>×</span>
+                    <input type="number" id="customHeightInput" min="100" max="1600" placeholder="Height" disabled>
+                </div>
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button id="cancelNewCanvasBtn">Cancel</button>
+            <button id="createNewCanvasBtn">Create canvas</button>
+        </div>
+    </div>
+
+    <!-- Main Studio Shell -->
+    <div class="app-shell">
+
+        <!-- Top Bar -->
+        <header class="app-header">
+            <div class="header-left">
+                <div class="brand-lockup">
+                    <div class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 17c2.5-5 4.5-9 6.5-9s2 7 4 7 3.5-8 5.5-8"/>
+                            <path d="M4 19.5c2.8-4.5 4.8-8 6.8-8s1.8 6.5 3.8 6.5 3.2-7 5.4-7" opacity="0.45"/>
+                        </svg>
+                    </div>
+                    <div class="doc-meta">
+                        <span id="drawingNameDisplay" title="Current drawing name">Untitled Drawing</span>
+                        <span id="canvasResolutionDisplay" title="Current Canvas Size">800 × 800</span>
+                    </div>
+                </div>
+
+                <div class="file-actions">
+                    <button id="newCanvasBtn" class="btn-ghost" title="Create New Canvas">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                            <line x1="12" y1="18" x2="12" y2="12"/>
+                            <line x1="9" y1="15" x2="15" y2="15"/>
+                        </svg>
+                        <span class="btn-label-hide-md">New</span>
+                    </button>
+                    <button id="saveBtn" class="btn-ghost" title="Save Drawing (.drawapp)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+                            <polyline points="17 21 17 13 7 13 7 21"/>
+                            <polyline points="7 3 7 8 15 8"/>
+                        </svg>
+                        <span class="btn-label-hide-md">Save</span>
+                    </button>
+                    <button id="loadBtn" class="btn-ghost" title="Load Saved Drawing">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                        </svg>
+                        <span class="btn-label-hide-md">Load</span>
+                    </button>
+                    <input type="file" id="loadFileInput" accept=".drawapp,application/json" style="display: none;">
+                    <button id="refImageBtn" class="btn-ghost" title="Load Reference Image for Tracing (excluded from exports)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <circle cx="8.5" cy="8.5" r="1.5"/>
+                            <polyline points="21 15 16 10 5 21"/>
+                        </svg>
+                        <span class="btn-label-hide-md">Ref</span>
+                    </button>
+                    <input type="file" id="refImageInput" accept="image/*" style="display: none;">
+                    <span class="header-sep" aria-hidden="true"></span>
+                    <button id="helpBtn" type="button" class="btn-ghost help-trigger-btn" title="Help, Quick Guide &amp; Shortcuts (?)" aria-label="Open Help">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10"/>
+                            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+                            <line x1="12" y1="17" x2="12.01" y2="17"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="header-center">
+                <div class="segmented-control" role="group" aria-label="Canvas view mode">
+                    <button id="viewModeDrawingBtn" class="seg-btn active" title="Show the plain drawing">Drawing</button>
+                    <button id="viewModePreviewBtn" class="seg-btn" title="Preview how the current style looks when animated — updates instantly as you edit the style">Style Preview</button>
+                </div>
+                <div id="previewFrameControls" style="display: none;">
+                    <button id="previewFramePrevBtn" title="Previous preview frame" aria-label="Previous preview frame">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <span id="previewFrameLabel">Frame 1 / 1</span>
+                    <button id="previewFrameNextBtn" title="Next preview frame" aria-label="Next preview frame">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="header-right">
+                <button id="animateDrawingBtn" title="Play or stop line-boil animation (Enter)">Start Animation</button>
+
+                <div class="export-strip" role="group" aria-label="Export animation">
+                    <div class="duration-field" title="Duration of exported animation (seconds)">
+                        <input type="number" id="exportDurationInput" min="1" max="60" value="5" step="1" aria-label="Export duration in seconds">
+                        <span>s</span>
+                    </div>
+                    <button id="exportTransparentBtn" type="button" class="export-bg-toggle" title="Toggle transparent background for exports (off = solid canvas BG)" aria-pressed="false">
+                        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <rect x="1" y="1" width="4.6" height="4.6" opacity="0.85"/>
+                            <rect x="10.4" y="1" width="4.6" height="4.6" opacity="0.85"/>
+                            <rect x="5.7" y="5.7" width="4.6" height="4.6" opacity="0.85"/>
+                            <rect x="1" y="10.4" width="4.6" height="4.6" opacity="0.85"/>
+                            <rect x="10.4" y="10.4" width="4.6" height="4.6" opacity="0.85"/>
+                        </svg>
+                        <span>Alpha</span>
+                    </button>
+                    <select id="exportScopeSelect" class="export-select" title="Choose which layers to export" aria-label="Export layer scope">
+                        <option value="visible">Visible Layers</option>
+                        <option value="selected">Selected Layer</option>
+                        <option value="split">Split by Layer</option>
+                        <option value="all">All (+Hidden)</option>
+                    </select>
+                    <select id="exportFormatSelect" class="export-select" title="Choose output export format" aria-label="Export output format">
+                        <option value="frames">PNG Frames</option>
+                        <option value="webm">WebM</option>
+                        <option value="mp4">MP4</option>
+                        <option value="gif">GIF</option>
+                        <option value="apng">APNG</option>
+                        <option value="svg">Anim SVG</option>
+                        <option value="spritesheet">Sprite Sheet</option>
+                    </select>
+                    <button id="exportBtn" type="button" class="export-run-btn" title="Export animation using selected format and layer options">Export</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Workspace -->
+        <div class="workspace">
+
+            <!-- Left Vertical Tool Rail -->
+            <aside class="tool-rail" aria-label="Drawing tools">
+                <div class="rail-group">
+                    <button id="toolBrushBtn" class="rail-btn tool-button active" title="Brush Tool (B)" aria-label="Brush Tool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+                            <path d="m15 5 4 4"/>
+                        </svg>
+                    </button>
+
+                    <button id="toolEraserBtn" class="rail-btn tool-button" title="Eraser Tool (E)" aria-label="Eraser Tool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+                            <path d="M22 21H7"/>
+                            <path d="m5 11 9 9"/>
+                        </svg>
+                    </button>
+
+                    <button id="toolPathEditorBtn" class="rail-btn tool-button" title="Path Editor — edit nodes, density & connect paths (P)" aria-label="Path Editor Tool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M5 17 C 9 17, 10 7, 19 7"/>
+                            <rect x="2.5" y="14.5" width="5" height="5" rx="1" fill="currentColor" fill-opacity="0.2"/>
+                            <circle cx="12" cy="12" r="2.3" fill="currentColor" fill-opacity="0.25"/>
+                            <rect x="16.5" y="4.5" width="5" height="5" rx="1" fill="currentColor" fill-opacity="0.2"/>
+                        </svg>
+                    </button>
+
+                    <button id="toolHandBtn" class="rail-btn tool-button" title="Pan Hand Tool (H or hold Space)" aria-label="Pan Hand Tool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 11V6a2 2 0 0 0-4 0v4"/>
+                            <path d="M14 10V4a2 2 0 0 0-4 0v6"/>
+                            <path d="M10 10.5V6a2 2 0 0 0-4 0v8"/>
+                            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.7-2.4L3.3 15a2 2 0 0 1 3-2.6L8 14"/>
+                        </svg>
+                    </button>
+
+                    <button id="toolEyedropperBtn" class="rail-btn tool-button" title="Eyedropper Color Picker (I)" aria-label="Eyedropper Tool">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m2 22 1-1h3l9-9"/>
+                            <path d="M3 21v-3l9-9"/>
+                            <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="rail-divider"></div>
+
+                <div class="rail-group">
+                    <div class="swatch-control" title="Stroke color (Shift+drag draws straight lines)">
+                        <div class="swatch-wrap">
+                            <input type="color" id="colorPicker" value="#000000" title="Select Stroke Color">
+                        </div>
+                        <label for="colorPicker">Ink</label>
+                    </div>
+                    <div id="recentColorsList" class="recent-colors-grid" aria-label="Quick &amp; recent ink colors"></div>
+                    <button id="colorPaletteBtn" type="button" class="rail-mini-btn" title="Open full color palettes &amp; saved swatches" aria-label="Open color palettes" aria-expanded="false">More</button>
+                    <div class="swatch-control" title="Canvas background color">
+                        <div class="swatch-wrap">
+                            <input type="color" id="backgroundColorPicker" value="#8f8f8f" title="Select Canvas Background Color">
+                        </div>
+                        <label for="backgroundColorPicker">BG</label>
+                    </div>
+                </div>
+
+                <div class="rail-divider"></div>
+
+                <div class="rail-group">
+                    <button id="undoBtn" class="rail-btn tool-button" title="Undo (Ctrl+Z)" aria-label="Undo">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 7v6h6"/>
+                            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+                        </svg>
+                    </button>
+                    <button id="redoBtn" class="rail-btn tool-button" title="Redo (Ctrl+Y)" aria-label="Redo">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 7v6h-6"/>
+                            <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="rail-spacer"></div>
+                <div class="rail-divider"></div>
+
+                <div class="rail-group">
+                    <button id="clearBtn" class="rail-btn danger-btn" title="Clear Active Layer" aria-label="Clear Active Layer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"/>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                            <line x1="10" y1="11" x2="10" y2="17"/>
+                            <line x1="14" y1="11" x2="14" y2="17"/>
+                        </svg>
+                    </button>
+                </div>
+            </aside>
+
+            <!-- Center Drafting Stage -->
+            <main id="canvasStage" class="canvas-stage">
+                <div id="brushSizeDrawer" class="tool-size-drawer tool-size-drawer--brush is-open" role="group" aria-label="Brush size">
+                    <div class="size-preview-well" aria-hidden="true">
+                        <span id="brushSizeDot" class="size-dot"></span>
+                    </div>
+                    <input type="range" id="brushSize" class="drawer-size-range" min="1" max="50" value="5" title="Brush Size ([ / ])" aria-label="Brush Size">
+                    <span class="size-readout"><span id="brushSizeValue">5</span>px</span>
+                    <button id="pressureToggleBtn" type="button" class="drawer-mini-toggle active" title="Stylus pressure sensitivity (pen tablets)" aria-label="Toggle stylus pressure" aria-pressed="true">Pen</button>
+                </div>
+
+                <div id="eraserSizeDrawer" class="tool-size-drawer tool-size-drawer--eraser" role="group" aria-label="Eraser size">
+                    <div class="size-preview-well" aria-hidden="true">
+                        <span id="eraserSizeDot" class="size-dot is-eraser"></span>
+                    </div>
+                    <input type="range" id="eraserSize" class="drawer-size-range" min="2" max="60" value="12" title="Eraser Size ([ / ])" aria-label="Eraser Size">
+                    <span class="size-readout"><span id="eraserSizeValue">12</span>px</span>
+                </div>
+
+                <div id="statusOverlay" class="status-overlay">Animating...</div>
+                <div id="exportStatusOverlay" class="status-overlay export-status">Exporting...</div>
+
+                <div id="colorPalettePopover" class="color-palette-popover" style="display: none;" role="dialog" aria-label="Color palettes">
+                    <div class="pal-header">
+                        <span class="pal-title">Palettes</span>
+                        <div class="pal-header-right">
+                            <span id="paletteHexReadout" class="pal-hex">#000000</span>
+                            <button id="pinColorBtn" type="button" class="pal-pin-btn" title="Save current ink color to your pinned swatches">+ Pin</button>
+                        </div>
+                    </div>
+                    <div class="pal-tabs" role="tablist" aria-label="Color palette collections">
+                        <button type="button" class="pal-tab active" data-palette="studio" role="tab" aria-selected="true">Studio</button>
+                        <button type="button" class="pal-tab" data-palette="neon" role="tab" aria-selected="false">Neon</button>
+                        <button type="button" class="pal-tab" data-palette="pastel" role="tab" aria-selected="false">Pastel</button>
+                        <button type="button" class="pal-tab" data-palette="earth" role="tab" aria-selected="false">Ink</button>
+                    </div>
+                    <div id="paletteSwatchesGrid" class="pal-swatches-grid" role="group" aria-label="Palette colors"></div>
+                    <div class="pal-saved-section">
+                        <div class="pal-saved-header">
+                            <span>Pinned</span>
+                            <span class="pal-hint">Right-click to remove</span>
+                        </div>
+                        <div id="savedSwatchesGrid" class="pal-saved-grid"></div>
+                        <div id="savedSwatchesEmpty" class="pal-empty">Click + Pin to save custom colors</div>
+                    </div>
+                </div>
+
+                <div id="pathEditorBar" class="path-editor-bar" style="display: none;" role="toolbar" aria-label="Path editor controls">
+                    <div class="path-mode-group" role="group" aria-label="Path editing mode">
+                        <button id="pathModeMoveBtn" type="button" class="active" title="Select and move nodes or paths (double-click connector to insert node)">Move</button>
+                        <button id="pathModeAddBtn" type="button" title="Click any connector segment to insert a new node">+ Node</button>
+                        <button id="pathModeDeleteBtn" type="button" title="Click any node to delete it">− Node</button>
+                        <button id="pathModeConnectBtn" type="button" title="Click nodes to connect them into a new path (Enter or double-click finishes multi-point chain)">Connect</button>
+                    </div>
+                    <span class="ref-hud-sep" aria-hidden="true"></span>
+                    <div class="path-density-group" role="group" aria-label="Path node density">
+                        <span class="path-bar-label">Density</span>
+                        <button id="pathDensityLessBtn" type="button" class="path-step-btn" title="Halve node density (simplify selected path or whole layer)">−</button>
+                        <input type="range" id="pathDensitySlider" min="5" max="200" value="100" step="5" title="Adjust node density of selected path (or entire layer)">
+                        <button id="pathDensityMoreBtn" type="button" class="path-step-btn" title="Double node density (subdivide selected path or whole layer)">+</button>
+                        <span id="pathDensityValue" class="path-readout">0p</span>
+                    </div>
+                    <span class="ref-hud-sep" aria-hidden="true"></span>
+                    <div class="path-transform-actions" role="group" aria-label="Transform selected path">
+                        <button id="pathFlipHBtn" type="button" class="path-icon-btn" title="Flip selected path horizontally" aria-label="Flip horizontally" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.5 2.5"/>
+                                <polygon points="9 7 4 12 9 17"/>
+                                <polygon points="15 7 20 12 15 17" fill="currentColor" fill-opacity="0.25"/>
+                            </svg>
+                        </button>
+                        <button id="pathFlipVBtn" type="button" class="path-icon-btn" title="Flip selected path vertically" aria-label="Flip vertically" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="2.5 2.5"/>
+                                <polygon points="7 9 12 4 17 9"/>
+                                <polygon points="7 15 12 20 17 15" fill="currentColor" fill-opacity="0.25"/>
+                            </svg>
+                        </button>
+                        <button id="pathRotateCWBtn" type="button" class="path-icon-btn" title="Rotate selected path 90° clockwise" aria-label="Rotate 90 degrees clockwise" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>
+                                <path d="M21 3v5h-5"/>
+                            </svg>
+                        </button>
+                        <button id="pathDuplicateBtn" type="button" class="path-icon-btn" title="Duplicate selected path (Ctrl+D)" aria-label="Duplicate path" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="9" y="9" width="12" height="12" rx="2"/>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <span class="ref-hud-sep" aria-hidden="true"></span>
+                    <span id="pathSelectionInfo" class="path-selection-badge">No paths</span>
+                    <button id="pathDeleteBtn" type="button" class="path-del-btn" title="Delete selected node or path (Del)" disabled>Del</button>
+                </div>
+
+                <div id="refSettingsPopover" class="ref-settings-popover" style="display: none;" role="dialog" aria-label="Reference image settings">
+                    <div class="ref-pop-header">
+                        <span class="ref-pop-title">Reference Image</span>
+                        <div class="ref-pop-header-actions">
+                            <button id="refReplaceBtn" type="button" title="Load a different reference image">Replace</button>
+                            <button id="refResetBtn" type="button" class="ref-icon-btn" title="Reset reference position, size, rotation, and flip" aria-label="Reset reference">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="ref-pop-section">
+                        <span class="ref-pop-label">Fit</span>
+                        <div class="ref-fit-grid" role="group" aria-label="Reference fit mode">
+                            <button id="refFitContainBtn" type="button" class="active" title="Fit inside canvas (keep aspect ratio)">Fit</button>
+                            <button id="refFitCoverBtn" type="button" title="Fill canvas completely (keep aspect ratio)">Fill</button>
+                            <button id="refFitStretchBtn" type="button" title="Stretch width and height to exact canvas edges">Stretch</button>
+                            <button id="refFitOriginalBtn" type="button" title="Use original image pixel size (1:1)">1:1</button>
+                        </div>
+                    </div>
+
+                    <div class="ref-pop-section">
+                        <div class="ref-pop-row">
+                            <span class="ref-pop-label">Scale</span>
+                            <input type="range" id="refScaleSlider" min="10" max="300" value="100" step="1" title="Reference image scale">
+                            <span id="refScaleValue" class="ref-readout">100%</span>
+                            <button id="refLockAspectBtn" type="button" class="ref-icon-btn active" title="Aspect ratio locked" aria-label="Lock aspect ratio" aria-pressed="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            </button>
+                        </div>
+                        <div class="ref-pop-dims">
+                            <label class="ref-num-field" title="Reference width in canvas pixels">
+                                <span>W</span>
+                                <input type="number" id="refWidthInput" min="20" max="6000" step="1" value="800">
+                            </label>
+                            <label class="ref-num-field" title="Reference height in canvas pixels">
+                                <span>H</span>
+                                <input type="number" id="refHeightInput" min="20" max="6000" step="1" value="800">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="ref-pop-section">
+                        <div class="ref-pop-dims">
+                            <label class="ref-num-field" title="Horizontal offset from canvas center (px)">
+                                <span>X</span>
+                                <input type="number" id="refPosXInput" min="-4000" max="4000" step="1" value="0">
+                            </label>
+                            <label class="ref-num-field" title="Vertical offset from canvas center (px)">
+                                <span>Y</span>
+                                <input type="number" id="refPosYInput" min="-4000" max="4000" step="1" value="0">
+                            </label>
+                            <button id="refCenterBtn" type="button" class="ref-center-btn" title="Center reference on canvas">Center</button>
+                        </div>
+                    </div>
+
+                    <div class="ref-pop-section">
+                        <div class="ref-pop-row">
+                            <span class="ref-pop-label">Rotate</span>
+                            <input type="range" id="refRotateSlider" min="-180" max="180" value="0" step="1" title="Rotate reference (double-click to reset to 0°)">
+                            <span id="refRotateValue" class="ref-readout">0°</span>
+                            <button id="refRotateCCWBtn" type="button" class="ref-icon-btn" title="Rotate 90° counter-clockwise" aria-label="Rotate -90 degrees">↺</button>
+                            <button id="refRotateCWBtn" type="button" class="ref-icon-btn" title="Rotate 90° clockwise" aria-label="Rotate +90 degrees">↻</button>
+                        </div>
+                    </div>
+
+                    <div class="ref-pop-toggles" role="group" aria-label="Reference display options">
+                        <button id="refFlipHBtn" type="button" title="Flip reference horizontally">Flip H</button>
+                        <button id="refFlipVBtn" type="button" title="Flip reference vertically">Flip V</button>
+                        <button id="refGrayscaleBtn" type="button" title="Show reference in grayscale for easier tracing">B&amp;W</button>
+                    </div>
+                </div>
+
+                <div id="refControlsBar" class="ref-controls-hud" style="display: none;" role="group" aria-label="Reference image controls">
+                    <button id="refToggleBtn" type="button" class="active" title="Show or hide tracing reference">Ref</button>
+                    <input type="range" id="refOpacitySlider" min="5" max="100" value="35" step="1" title="Reference image opacity">
+                    <span id="refOpacityValue" class="ref-opacity-readout">35%</span>
+                    <span class="ref-hud-sep" aria-hidden="true"></span>
+                    <button id="refEditBtn" type="button" class="ref-hud-icon-btn" title="Move, resize, or rotate reference directly on canvas" aria-label="Transform reference image" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+                    </button>
+                    <button id="refSettingsBtn" type="button" class="ref-hud-icon-btn" title="More reference settings (Fit, Stretch, Size, Rotate, Flip)" aria-label="Reference settings" aria-expanded="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </button>
+                    <button id="refClearBtn" type="button" title="Remove reference image" aria-label="Remove reference image">×</button>
+                </div>
+
+                <div id="canvasFrame" class="canvas-frame">
+                    <canvas id="drawingCanvas" width="800" height="800"></canvas>
+                    <div id="referenceClipLayer" class="reference-clip-layer">
+                        <img id="referenceOverlayImg" class="reference-overlay-img" alt="Tracing reference" style="display: none;">
+                    </div>
+                    <canvas id="pathEditorOverlay" class="path-editor-overlay" style="display: none;"></canvas>
+                    <div id="refTransformOverlay" class="ref-transform-overlay" style="display: none;">
+                        <div id="refTransformBox" class="ref-transform-box" title="Drag to move · Drag corners/edges to resize · Double-click or Esc to finish">
+                            <div class="ref-rotate-stem"></div>
+                            <div class="ref-handle ref-handle-rotate" data-handle="rotate" title="Drag to rotate (Shift snaps 15°)"></div>
+                            <div class="ref-handle ref-handle-nw" data-handle="nw" title="Resize corner"></div>
+                            <div class="ref-handle ref-handle-n" data-handle="n" title="Stretch top edge"></div>
+                            <div class="ref-handle ref-handle-ne" data-handle="ne" title="Resize corner"></div>
+                            <div class="ref-handle ref-handle-e" data-handle="e" title="Stretch right edge"></div>
+                            <div class="ref-handle ref-handle-se" data-handle="se" title="Resize corner"></div>
+                            <div class="ref-handle ref-handle-s" data-handle="s" title="Stretch bottom edge"></div>
+                            <div class="ref-handle ref-handle-sw" data-handle="sw" title="Resize corner"></div>
+                            <div class="ref-handle ref-handle-w" data-handle="w" title="Stretch left edge"></div>
+                            <div id="refTransformBadge" class="ref-transform-badge">800 × 800</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="viewport-hud" role="group" aria-label="Canvas zoom controls">
+                    <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl+-)" aria-label="Zoom out">−</button>
+                    <button id="zoomResetBtn" type="button" class="zoom-readout-btn" title="Reset zoom and pan (Ctrl+0)"><span id="zoomLevelLabel">100%</span></button>
+                    <button id="zoomInBtn" type="button" title="Zoom in (Ctrl+=)" aria-label="Zoom in">+</button>
+                </div>
+            </main>
+
+            <!-- Right Inspector Sidebar -->
+            <aside class="inspector-sidebar" aria-label="Style and layer inspector">
+
+                <!-- Style Editor -->
+                <section id="styleEditor" class="style-editor-container">
+                    <div class="panel-header">
+                        <h3 class="panel-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/>
+                            </svg>
+                            Style Editor
+                        </h3>
+                    </div>
+
+                    <div class="style-preset-bar">
+                        <select id="styleSelect" aria-label="Style preset"></select>
+                        <div class="style-preset-actions">
+                            <button id="addNewStyleBtn" type="button" class="btn-compact-icon" title="Duplicate current style as a new preset" aria-label="Add style preset">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            </button>
+                            <button id="renameStyleBtn" type="button" class="btn-compact-icon" title="Rename selected style preset" aria-label="Rename style preset">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                            </button>
+                            <button id="saveStyleDefaultBtn" type="button" class="btn-compact-icon" title="Save current values as default for this custom preset" aria-label="Save custom preset default" style="display: none;">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                            </button>
+                            <button id="resetStyleBtn" type="button" class="btn-compact-icon" title="Reset preset to defaults" aria-label="Reset style preset">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                            </button>
+                            <button id="randomizeStyleBtn" type="button" class="btn-compact-icon" title="Randomize all style &amp; FX values" aria-label="Randomize style FX">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3" y="3" width="18" height="18" rx="3" ry="3"/>
+                                    <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+                                    <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
+                                    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+                                    <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+                                    <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+                                </svg>
+                            </button>
+                            <button id="deleteStyleBtn" type="button" class="btn-compact-icon danger-icon" title="Delete selected style preset" aria-label="Delete style preset">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="style-sections">
+                        <!-- Group 1: Motion & Path -->
+                        <details class="param-group" open>
+                            <summary>Motion &amp; Path</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="fpsInput" title="Animation Frames Per Second">Animation FPS</label>
+                                    <div class="range-container">
+                                        <input type="range" id="fpsInput" min="1" max="30" value="6" step="1">
+                                        <input type="number" id="fpsNumberInput" min="1" max="30" value="6" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="loopFramesInput" title="Unique boiling frames in a seamless repeating loop">Loop frames</label>
+                                    <div class="range-container">
+                                        <input type="range" id="loopFramesInput" min="1" max="30" value="4" step="1">
+                                        <input type="number" id="loopFramesNumberInput" min="1" max="30" value="4" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="boilSeedInput" title="Deterministic seed for reproducible preview frames and loops">Boil seed</label>
+                                    <div class="range-container">
+                                        <input type="number" id="boilSeedInput" min="1" max="99999" value="1" step="1" style="flex: 1; width: auto;">
+                                        <button id="reseedBoilBtn" type="button" class="btn-compact-icon" title="Generate a new random boil seed" aria-label="New boil seed">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="redrawsInput" title="Number of sketchy redraw passes per stroke">Redraws</label>
+                                    <div class="range-container">
+                                        <input type="range" id="redrawsRangeInput" min="1" max="20" step="1">
+                                        <input type="number" id="redrawsInput" min="1" max="20" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="redrawsRandomSeedInput" title="Randomizes the number of redraws each frame (0=exact count, above 0=varies frame to frame)">Redraw random</label>
+                                    <div class="range-container">
+                                        <input type="range" id="redrawsRandomSeedRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="redrawsRandomSeedInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="fidelityInput" title="How closely the animation follows the drawn path (0=Min, 100=Max)">Path fidelity %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="fidelityInput" min="0" max="100" value="100" step="1">
+                                        <input type="number" id="fidelityNumberInput" min="0" max="100" value="100" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="pathRandomInput" title="Randomizes how the path is sampled each frame (0=same path every frame, above 0=path shifts frame to frame)">Path random</label>
+                                    <div class="range-container">
+                                        <input type="range" id="pathRandomInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="pathRandomNumberInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 2: Stroke & Jitter -->
+                        <details class="param-group" open>
+                            <summary>Stroke &amp; Jitter</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="alphaInput" title="Base stroke opacity">Opacity</label>
+                                    <div class="range-container">
+                                        <input type="range" id="alphaInput" min="0.05" max="1.0" step="0.01">
+                                        <input type="number" id="alphaNumberInput" min="0.05" max="1.0" step="0.01">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="lineCapSelect" title="Shape of line endpoints">Line cap</label>
+                                    <select id="lineCapSelect">
+                                        <option value="round">Round</option>
+                                        <option value="square">Square</option>
+                                        <option value="point">Point</option>
+                                    </select>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="offsetMinInput" title="Minimum position offset per redraw (px)">Offset min</label>
+                                    <div class="range-container">
+                                        <input type="range" id="offsetMinRangeInput" min="0" max="200" value="0.1" step="0.1">
+                                        <input type="number" id="offsetMinInput" min="0" max="200" value="0.1" step="0.1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="offsetMaxInput" title="Maximum position offset per redraw (px)">Offset max</label>
+                                    <div class="range-container">
+                                        <input type="range" id="offsetMaxRangeInput" min="0" max="200" value="1.0" step="0.1">
+                                        <input type="number" id="offsetMaxInput" min="0" max="200" value="1.0" step="0.1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="thicknessVarMinInput" title="Minimum added stroke thickness (px)">Weight min</label>
+                                    <div class="range-container">
+                                        <input type="range" id="thicknessVarMinRangeInput" min="0" max="50" value="0" step="0.1">
+                                        <input type="number" id="thicknessVarMinInput" min="0" max="50" value="0" step="0.1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="thicknessVarMaxInput" title="Maximum added stroke thickness (px)">Weight max</label>
+                                    <div class="range-container">
+                                        <input type="range" id="thicknessVarMaxRangeInput" min="0" max="50" value="1" step="0.1">
+                                        <input type="number" id="thicknessVarMaxInput" min="0" max="50" value="1" step="0.1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="lineExtensionInput" title="Extend (+) or shorten (-) line ends (pixels)">Line extension</label>
+                                    <div class="range-container">
+                                        <input type="range" id="lineExtensionInput" min="-50" max="50" value="0" step="1">
+                                        <input type="number" id="lineExtensionNumberInput" min="-50" max="50" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 3: Texture & Nib FX -->
+                        <details class="param-group" open>
+                            <summary>Texture &amp; Nib FX</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="taperInput" title="Taper stroke thickness toward both ends like a brush pen or pencil">End taper %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="taperRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="taperInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="chiselInput" title="Broad angled chisel/calligraphy nib flatness (varies thick & thin by direction)">Chisel nib %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="chiselRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="chiselInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="grainInput" title="Paper tooth & dry-media speckled grain texture">Paper grain %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="grainRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="grainInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="breakupInput" title="Intermittent dry-pen skips and lifted gaps along strokes">Line breakup %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="breakupRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="breakupInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="splatterInput" title="Organic ink droplets and flung specks around strokes">Ink splatter %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="splatterRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="splatterInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 4: Stylized FX -->
+                        <details class="param-group">
+                            <summary>Stylized FX</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="glowInput" title="Luminous outer neon halo with bright white-hot core">Neon glow %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="glowRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="glowInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="chromaticInput" title="RGB red/cyan chromatic aberration split and digital glitch shift">Chromatic %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="chromaticRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="chromaticInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="washInput" title="Soft translucent watercolor bloom and pigment wash bleed">Watercolor %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="washRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="washInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="stippleInput" title="Transforms strokes into animated pointillism / halftone ink dots">Stipple dots %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="stippleRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="stippleInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 3: Wave & Curve -->
+                        <details class="param-group">
+                            <summary>Wave &amp; Curve</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="curveAmountInput" title="How much the line bends (pixels)">Curve amount</label>
+                                    <div class="range-container">
+                                        <input type="range" id="curveAmountInput" min="0" max="20" value="0" step="0.5">
+                                        <input type="number" id="curveAmountNumberInput" min="0" max="20" value="0" step="0.5">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="curveFrequencyInput" title="How many waves per ~100 pixels">Wave frequency</label>
+                                    <div class="range-container">
+                                        <input type="range" id="curveFrequencyInput" min="0" max="10" value="1" step="0.1">
+                                        <input type="number" id="curveFrequencyNumberInput" min="0" max="10" value="1" step="0.1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="curvePhaseRandomnessInput" title="Randomize curve start point (0=None, 1=Max)">Phase random</label>
+                                    <div class="range-container">
+                                        <input type="range" id="curvePhaseRandomnessInput" min="0" max="1" value="0" step="0.05">
+                                        <input type="number" id="curvePhaseRandomnessNumberInput" min="0" max="1" value="0" step="0.05">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="smoothCurveInput" title="Flows the wave continuously across segment joins instead of restarting and snapping back at each point">Smooth joins</label>
+                                    <div class="toggle-row-control">
+                                        <label class="toggle-switch" title="Smooth wave joins across the full stroke">
+                                            <input type="checkbox" id="smoothCurveInput">
+                                            <span class="toggle-track"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 4: Rotation -->
+                        <details class="param-group">
+                            <summary>Rotation</summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="rotationVarMinInput" title="Minimum random rotation (degrees)">Angle min</label>
+                                    <div class="range-container">
+                                        <input type="range" id="rotationVarMinRangeInput" min="-180" max="180" value="0" step="1">
+                                        <input type="number" id="rotationVarMinInput" min="-180" max="180" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="rotationVarMaxInput" title="Maximum random rotation (degrees)">Angle max</label>
+                                    <div class="range-container">
+                                        <input type="range" id="rotationVarMaxRangeInput" min="-180" max="180" value="0" step="1">
+                                        <input type="number" id="rotationVarMaxInput" min="-180" max="180" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="rotationPositionInput" title="Where the rotation pivots along the line (0=start, 100=end)">Pivot pos %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="rotationPositionRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="rotationPositionInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="rotationPositionRandomSeedInput" title="Randomizes where the rotation pivot lands for each redrawn line">Pivot random</label>
+                                    <div class="range-container">
+                                        <input type="range" id="rotationPositionRandomSeedRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="rotationPositionRandomSeedInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+
+                                <div class="editor-row">
+                                    <label for="rotationRandomSeedInput" title="Randomizes the rotation independently for each redrawn line">Angle random</label>
+                                    <div class="range-container">
+                                        <input type="range" id="rotationRandomSeedRangeInput" min="0" max="100" value="0" step="1">
+                                        <input type="number" id="rotationRandomSeedInput" min="0" max="100" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                </section>
+
+                <!-- Layers Panel -->
+                <section id="layerPanel" class="panel-container">
+                    <div class="panel-header">
+                        <h3 class="panel-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                                <polyline points="2 17 12 22 22 17"/>
+                                <polyline points="2 12 12 17 22 12"/>
+                            </svg>
+                            Layers
+                        </h3>
+                    </div>
+
+                    <div class="new-layer-bar">
+                        <button id="addLayerBtn" type="button" class="new-layer-btn" title="Add a new layer (inherits active style)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                                <line x1="12" y1="8" x2="12" y2="16"/>
+                                <line x1="8" y1="12" x2="16" y2="12"/>
+                            </svg>
+                            <span>New Layer</span>
+                        </button>
+                    </div>
+
+                    <ul id="layerList">
+                        <!-- Layers populated by JS -->
+                    </ul>
+                </section>
+
+            </aside>
+        </div>
+    </div>
+
+    <div id="customCursor"></div>
+</body>
+</html>

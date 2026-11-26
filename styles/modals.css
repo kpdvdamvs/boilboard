@@ -1,0 +1,453 @@
+/* --- Stage Status Overlays --- */
+.status-overlay {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 13px;
+    border-radius: var(--radius-pill);
+    background-color: rgba(24, 27, 33, 0.94);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(38, 176, 118, 0.48);
+    color: var(--text-primary);
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: var(--shadow-float);
+    z-index: 30;
+    pointer-events: none;
+}
+.status-overlay::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: #2fd189;
+    margin-right: 7px;
+    vertical-align: middle;
+    animation: pulseDot 1.2s ease-in-out infinite;
+}
+.status-overlay.export-status {
+    top: 42px;
+    border-color: var(--accent-border);
+    z-index: 31;
+}
+.status-overlay.export-status::before {
+    background-color: var(--accent);
+}
+@keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+/* --- Custom Brush Cursor --- */
+#customCursor {
+    position: fixed;
+    width: 6px;
+    height: 6px;
+    border: 1.5px solid rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    background-color: rgba(20, 20, 20, 0.2);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    display: none;
+    z-index: 10000;
+    transform: translate(-50%, -50%);
+    transition: width 0.04s ease-out, height 0.04s ease-out;
+}
+
+/* --- Modals --- */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(8, 10, 14, 0.72);
+    backdrop-filter: blur(5px);
+    display: none;
+    z-index: 1000;
+}
+.modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 400px;
+    max-width: calc(100vw - 32px);
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-modal);
+    padding: 22px 24px 20px 24px;
+    display: none;
+    z-index: 1001;
+    color: var(--text-primary);
+}
+.modal h2 {
+    margin: 0 0 18px 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+}
+.modal-content {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 22px;
+}
+.modal-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.modal-field-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+.modal-content input[type="text"],
+.modal-content select {
+    width: 100%;
+    height: 34px;
+    font-size: 13px;
+    padding: 6px 10px;
+}
+.resolution-options {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.resolution-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 78px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.resolution-options input[type="radio"] {
+    accent-color: var(--accent);
+    margin: 0;
+    cursor: pointer;
+}
+.resolution-options select {
+    flex: 1;
+}
+.custom-inputs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+}
+.custom-inputs input[type="number"] {
+    flex: 1;
+    height: 34px;
+    text-align: center;
+    font-size: 13px;
+}
+.custom-inputs span {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+#confirmModalMessage {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.modal-actions button {
+    height: 34px;
+    padding: 0 16px;
+    font-size: 13px;
+}
+#createNewCanvasBtn,
+#confirmModalOkBtn,
+#styleNameSaveBtn {
+    background-color: var(--accent);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-weight: 600;
+}
+#createNewCanvasBtn:hover:not(:disabled),
+#confirmModalOkBtn:hover:not(:disabled),
+#styleNameSaveBtn:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+}
+
+/* --- Help Modal --- */
+#helpOverlay {
+    z-index: 1010;
+}
+.help-modal {
+    width: 640px;
+    max-width: calc(100vw - 32px);
+    max-height: min(82vh, 660px);
+    padding: 0;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 1011;
+}
+.help-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 12px 20px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+.help-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.help-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.help-modal-header h2 {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.2;
+}
+.help-subtitle {
+    margin: 2px 0 0 0;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+.help-close-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+}
+.help-close-btn:hover {
+    background-color: var(--bg-control);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+.help-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 20px;
+    background-color: var(--bg-chrome);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+.help-tab {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+}
+.help-tab:hover:not(.active) {
+    background-color: var(--bg-control);
+    color: var(--text-primary);
+}
+.help-tab.active {
+    background-color: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+.help-body {
+    padding: 16px 20px 20px 20px;
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1;
+}
+.help-panel {
+    display: none;
+}
+.help-panel.active {
+    display: block;
+}
+.help-modal kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--text-primary);
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: 4px;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.help-modal code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent);
+    background-color: var(--bg-input);
+    padding: 1px 4px;
+    border-radius: 3px;
+}
+
+/* Quick Guide */
+.help-guide-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.help-step-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.help-step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+.help-step-card h4 {
+    margin: 0 0 3px 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.help-step-card p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+/* Shortcuts Grid */
+.help-shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.help-sc-group {
+    padding: 10px 12px;
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.help-sc-group h4,
+.help-fx-block h4 {
+    margin: 0 0 4px 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+.help-sc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.help-sc-row:last-child {
+    border-bottom: none;
+}
+
+/* Styles & FX */
+.help-fx-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.help-fx-block {
+    padding: 10px 12px;
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.help-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+.help-list strong {
+    color: var(--text-primary);
+}
+
+/* Tips */
+.help-tips-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.help-tip-item {
+    padding: 10px 12px;
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.help-tip-item > strong {
+    display: block;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    margin-bottom: 3px;
+}
+.help-tip-item p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+    .help-shortcuts-grid,
+    .help-fx-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -1,0 +1,223 @@
+/* --- Design Tokens: Cel-Animation Light Table Studio --- */
+:root {
+    color-scheme: dark;
+    /* Core Surfaces */
+    --bg-stage: #111317;
+    --bg-chrome: #181b21;
+    --bg-elevated: #20242c;
+    --bg-control: #282d38;
+    --bg-control-hover: #323846;
+    --bg-input: #14171c;
+
+    /* Borders */
+    --border-subtle: #262b35;
+    --border-default: #333947;
+    --border-strong: #454d60;
+
+    /* Typography */
+    --text-primary: #eef1f6;
+    --text-secondary: #98a2b3;
+    --text-muted: #677084;
+
+    /* Accents */
+    --accent: #5b8def;
+    --accent-hover: #4a7ee8;
+    --accent-soft: rgba(91, 141, 239, 0.16);
+    --accent-border: rgba(91, 141, 239, 0.45);
+
+    /* Semantic States */
+    --play-bg: #209966;
+    --play-hover: #26b076;
+    --stop-bg: #d94854;
+    --stop-hover: #e55a65;
+    --danger: #e05a65;
+    --danger-soft: rgba(224, 90, 101, 0.14);
+    --danger-border: rgba(224, 90, 101, 0.42);
+
+    /* Typography Families */
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+    /* Radii & Shadows */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 9px;
+    --radius-lg: 12px;
+    --radius-pill: 999px;
+    --shadow-canvas: 0 22px 54px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+    /* Layout Dimensions */
+    --header-h: 54px;
+    --rail-w: 66px;
+    --inspector-w: 374px;
+
+    /* Transitions */
+    --ease-fast: 0.12s ease;
+    --ease-std: 0.18s ease;
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-stage);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: var(--border-default);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: var(--border-strong);
+}
+
+/* Focus visibility */
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* --- Global Controls Reset --- */
+button {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background-color: var(--bg-control);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1;
+    white-space: nowrap;
+    transition: background-color var(--ease-fast), border-color var(--ease-fast), color var(--ease-fast), opacity var(--ease-fast);
+}
+button:hover:not(:disabled) {
+    background-color: var(--bg-control-hover);
+    border-color: var(--border-strong);
+}
+button:active:not(:disabled) {
+    transform: translateY(0.5px);
+}
+button:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+}
+button svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+input[type="number"],
+input[type="text"],
+select {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-xs);
+    padding: 5px 8px;
+    transition: border-color var(--ease-fast), background-color var(--ease-fast);
+}
+input[type="number"] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    padding: 4px 6px;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+input:hover:not(:disabled),
+select:hover:not(:disabled) {
+    border-color: var(--border-strong);
+}
+input:focus:not(:disabled),
+select:focus:not(:disabled) {
+    border-color: var(--accent);
+    outline: none;
+}
+input:disabled,
+select:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+/* Sleek Range Sliders */
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--border-default);
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--text-primary);
+    border: 2px solid var(--bg-chrome);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+    margin-top: -4.5px;
+    transition: transform var(--ease-fast), background-color var(--ease-fast);
+}
+input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
+    background: #ffffff;
+    transform: scale(1.12);
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+    background: var(--accent);
+}
+input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--border-default);
+}
+input[type="range"]::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--text-primary);
+    border: 2px solid var(--bg-chrome);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
