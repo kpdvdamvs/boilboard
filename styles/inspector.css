@@ -290,6 +290,60 @@
     cursor: not-allowed;
 }
 
+/* Nested FX Runner Sub-group inside Motion & Path */
+.fx-runner-card {
+    margin-top: 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background-color: rgba(255, 255, 255, 0.02);
+    overflow: hidden;
+    transition: border-color var(--ease-fast), background-color var(--ease-fast);
+}
+.fx-runner-card.is-enabled {
+    border-color: var(--accent-border);
+    background-color: rgba(91, 141, 239, 0.045);
+}
+.fx-runner-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    gap: 8px;
+}
+.fx-runner-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+.fx-runner-card.is-enabled .fx-runner-title {
+    color: var(--text-primary);
+}
+.fx-runner-title svg {
+    width: 13.5px;
+    height: 13.5px;
+    color: var(--accent);
+    opacity: 0.85;
+}
+.fx-runner-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 10px 10px 10px;
+    border-top: 1px solid var(--border-subtle);
+}
+.fx-runner-body .editor-row {
+    grid-template-columns: 96px 1fr;
+    gap: 6px;
+}
+.fx-runner-body .editor-row.is-dimmed {
+    opacity: 0.42;
+}
+
 /* --- Layers Panel (Docked Bottom of Inspector) --- */
 #layerPanel {
     height: 265px;

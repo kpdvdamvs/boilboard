@@ -185,6 +185,18 @@
         currentAnimationFPS: 6,
         loopFrames: 4,
         boilSeed: 1,
+        fxRunner: {
+            enabled: false,
+            direction: 'start-end',
+            offMode: 'plain',
+            startPos: 20,
+            fxLength: 65,
+            speed: 100,
+            loop: true,
+            loopSpace: 35,
+            randomize: 0,
+            stagger: 0
+        },
         exportTransparentBg: false,
         exportFormat: 'frames',
         exportScope: 'visible',

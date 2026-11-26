@@ -1094,6 +1094,223 @@
         renderAnimationFrame(App.ctx, Math.max(0, App.state.previewFrameIndex - 1));
     }
 
+    function computeSegmentNormalizedPositions(points) {
+        const segCount = points.length - 1;
+        if (segCount <= 0) return [];
+        const cum = new Float64Array(points.length);
+        let total = 0;
+        for (let i = 1; i < points.length; i++) {
+            total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+            cum[i] = total;
+        }
+        const mids = new Array(segCount);
+        if (total < 0.001) {
+            for (let i = 0; i < segCount; i++) mids[i] = (i + 0.5) / segCount;
+        } else {
+            for (let i = 0; i < segCount; i++) mids[i] = ((cum[i] + cum[i + 1]) * 0.5) / total;
+        }
+        return mids;
+    }
+
+    function resolvePassFxParams(fxCfg, strokeIndex, passIndex) {
+        const baseStartPos = (fxCfg.startPos ?? 20) / 100;
+        const baseFxLen = Math.max(0.02, Math.min(0.98, (fxCfg.fxLength ?? 65) / 100));
+        const baseSpeed = Math.max(0, (fxCfg.speed ?? 100) / 100);
+        const randAmt = Math.max(0, Math.min(1, (fxCfg.randomize ?? 0) / 100));
+        if (randAmt <= 0) {
+            return { startPos: baseStartPos, fxLen: baseFxLen, speed: baseSpeed };
+        }
+        // Deterministic per-(boilSeed, stroke, redrawPass) roll so Randomize % only varies
+        // Start pos %, FX length %, and Speed % coherently for each redraw pass.
+        const baseSeed = Math.max(1, App.state.boilSeed || 1);
+        const passSeed = (
+            Math.imul(baseSeed, 2654435761) ^
+            Math.imul(strokeIndex + 1, 2246822519) ^
+            Math.imul(passIndex + 1, 3266489917)
+        ) >>> 0;
+        const passRand = App.utils.createSeededRandom(passSeed);
+
+        const startOffset = (passRand() * 2 - 1) * randAmt * 0.5;
+        const startPos = fxCfg.loop
+            ? (baseStartPos + startOffset)
+            : Math.max(-baseFxLen * 0.5, Math.min(1, baseStartPos + startOffset));
+        const fxLen = Math.max(0.05, Math.min(0.98, baseFxLen * (1 + (passRand() * 2 - 1) * randAmt * 0.6)));
+        const speed = baseSpeed > 0
+            ? Math.max(0.05, baseSpeed * (1 + (passRand() * 2 - 1) * randAmt * 0.6))
+            : 0;
+        return { startPos, fxLen, speed };
+    }
+
+    function evaluateFxRunnerMask(uSeg, rawFrameIndex, strokeIndex, passIndex, fxCfg, loopFrames) {
+        const dir = fxCfg.direction || 'start-end';
+        const { startPos, fxLen, speed } = resolvePassFxParams(fxCfg, strokeIndex, passIndex);
+        const space = Math.max(0, (fxCfg.loopSpace ?? 35) / 100);
+        const period = Math.max(0.05, fxLen + space);
+        const loopLen = Math.max(1, loopFrames || 4);
+        const frame = (typeof rawFrameIndex === 'number' && !isNaN(rawFrameIndex)) ? rawFrameIndex : 0;
+        const step = speed / loopLen;
+        const stagger = (fxCfg.stagger ?? 0) > 0 ? (strokeIndex * ((fxCfg.stagger) / 100) * 0.25) : 0;
+        const travel = frame * step + stagger;
+        const isLoop = Boolean(fxCfg.loop);
+
+        const mask = new Array(uSeg.length);
+        for (let i = 0; i < uSeg.length; i++) {
+            const u = uSeg[i];
+            let coord = u;
+            if (dir === 'end-start') coord = 1 - u;
+            else if (dir === 'center-out') coord = Math.abs(u - 0.5) * 2;
+
+            if (dir === 'ping-pong') {
+                const span = Math.max(0.05, 1 - fxLen);
+                const rawPhase = startPos + travel;
+                if (isLoop) {
+                    const cycle = Math.max(0.05, 2 * span + space);
+                    const m = ((rawPhase % cycle) + cycle) % cycle;
+                    if (m > 2 * span) {
+                        mask[i] = false;
+                    } else {
+                        const head = m <= span ? m : (2 * span - m);
+                        mask[i] = coord >= head && coord <= (head + fxLen);
+                    }
+                } else {
+                    if (rawPhase < 0 || rawPhase > 2 * span) {
+                        mask[i] = false;
+                    } else {
+                        const head = rawPhase <= span ? rawPhase : (2 * span - rawPhase);
+                        mask[i] = coord >= head && coord <= (head + fxLen);
+                    }
+                }
+            } else {
+                const headStart = startPos + travel;
+                if (isLoop) {
+                    const rel = (((coord - headStart) % period) + period) % period;
+                    mask[i] = rel < fxLen;
+                } else {
+                    const rel = coord - headStart;
+                    mask[i] = rel >= 0 && rel < fxLen;
+                }
+            }
+        }
+        return mask;
+    }
+
+    function extractContiguousRuns(points, mask, targetValue) {
+        const runs = [];
+        let runStart = -1;
+        for (let i = 0; i < mask.length; i++) {
+            if (mask[i] === targetValue) {
+                if (runStart < 0) runStart = i;
+            } else if (runStart >= 0) {
+                runs.push(points.slice(runStart, i + 1));
+                runStart = -1;
+            }
+        }
+        if (runStart >= 0) {
+            runs.push(points.slice(runStart, mask.length + 1));
+        }
+        return runs;
+    }
+
+    function drawPlainStrokeRun(drawCtx, runPoints, stroke, alpha) {
+        if (!runPoints || runPoints.length < 2 || alpha <= 0) return;
+        drawCtx.save();
+        drawCtx.globalCompositeOperation = 'source-over';
+        drawCtx.globalAlpha = alpha;
+        drawCtx.strokeStyle = stroke.color;
+        drawCtx.lineCap = 'round';
+        drawCtx.lineJoin = 'round';
+        if (strokeHasPressure(runPoints)) {
+            for (let i = 0; i < runPoints.length - 1; i++) {
+                const a = runPoints[i];
+                const b = runPoints[i + 1];
+                drawCtx.lineWidth = getSegmentBaseSize(stroke.size, a, b);
+                drawCtx.beginPath();
+                drawCtx.moveTo(a.x, a.y);
+                drawCtx.lineTo(b.x, b.y);
+                drawCtx.stroke();
+            }
+        } else {
+            drawCtx.lineWidth = Math.max(1, stroke.size || 4);
+            drawCtx.beginPath();
+            drawCtx.moveTo(runPoints[0].x, runPoints[0].y);
+            for (let i = 1; i < runPoints.length; i++) {
+                drawCtx.lineTo(runPoints[i].x, runPoints[i].y);
+            }
+            drawCtx.stroke();
+        }
+        drawCtx.restore();
+    }
+
+    function renderStrokeWithFxRunner(drawCtx, stroke, sampledPoints, strokeStyle, useSmoothCurve, rawFrameIndex, strokeIndex, loopFrames, rand) {
+        const fxCfg = App.state.fxRunner;
+        const uSeg = computeSegmentNormalizedPositions(sampledPoints);
+        if (uSeg.length === 0) return;
+
+        const offMode = fxCfg.offMode || 'plain';
+        const offAlpha = offMode === 'hide' ? 0 : (offMode === 'fade' ? 0.3 : 1.0);
+        const randAmt = Math.max(0, fxCfg.randomize ?? 0);
+
+        const baseRedraws = Math.max(1, strokeStyle.redraws ?? 1);
+        let redrawCount = baseRedraws;
+        if ((strokeStyle.redrawsRandomSeed ?? 0) > 0) {
+            const deviation = baseRedraws * (strokeStyle.redrawsRandomSeed / 100);
+            redrawCount = Math.max(1, Math.round(baseRedraws + (rand() * 2 - 1) * deviation));
+        }
+
+        const renderFxRuns = (runs, styleToUse) => {
+            for (const run of runs) {
+                if (run.length < 2) continue;
+                if (useSmoothCurve) {
+                    const avgPressure = strokeHasPressure(run)
+                        ? run.reduce((acc, pt) => acc + (pt.p ?? 1), 0) / run.length
+                        : 1;
+                    applySketchySmoothCurveStroke(drawCtx, run, Math.max(1, stroke.size * avgPressure), stroke.color, styleToUse, rand);
+                } else {
+                    for (let i = 0; i < run.length - 1; i++) {
+                        const p1 = run[i];
+                        const p2 = run[i + 1];
+                        const segSize = getSegmentBaseSize(stroke.size, p1, p2);
+                        applySketchyLineSegment(drawCtx, p1.x, p1.y, p2.x, p2.y, segSize, stroke.color, styleToUse, rand);
+                    }
+                }
+            }
+        };
+
+        if (randAmt > 0 && redrawCount > 1) {
+            // Evaluate an independent randomized (startPos, fxLength, speed) mask for EVERY redraw pass
+            const passMasks = [];
+            const anyFxOn = new Array(uSeg.length).fill(false);
+            for (let pass = 0; pass < redrawCount; pass++) {
+                const m = evaluateFxRunnerMask(uSeg, rawFrameIndex, strokeIndex, pass, fxCfg, loopFrames);
+                passMasks.push(m);
+                for (let i = 0; i < m.length; i++) {
+                    if (m[i]) anyFxOn[i] = true;
+                }
+            }
+            if (offAlpha > 0) {
+                const offRuns = extractContiguousRuns(sampledPoints, anyFxOn, false);
+                for (const run of offRuns) {
+                    drawPlainStrokeRun(drawCtx, run, stroke, offAlpha);
+                }
+            }
+            const passStyle = { ...strokeStyle, redraws: 1, redrawsRandomSeed: 0 };
+            for (let pass = 0; pass < redrawCount; pass++) {
+                const fxRuns = extractContiguousRuns(sampledPoints, passMasks[pass], true);
+                renderFxRuns(fxRuns, passStyle);
+            }
+        } else {
+            const activeMask = evaluateFxRunnerMask(uSeg, rawFrameIndex, strokeIndex, 0, fxCfg, loopFrames);
+            if (offAlpha > 0) {
+                const offRuns = extractContiguousRuns(sampledPoints, activeMask, false);
+                for (const run of offRuns) {
+                    drawPlainStrokeRun(drawCtx, run, stroke, offAlpha);
+                }
+            }
+            const fxRuns = extractContiguousRuns(sampledPoints, activeMask, true);
+            renderFxRuns(fxRuns, strokeStyle);
+        }
+    }
+
     function renderAnimationFrame(targetCtx = App.ctx, frameIndex = null, options = null) {
         if (!targetCtx) return;
 
@@ -1183,7 +1400,19 @@
                     }
                 }
 
-                if (useSmoothCurve) {
+                if (App.state.fxRunner && App.state.fxRunner.enabled) {
+                    renderStrokeWithFxRunner(
+                        drawCtx,
+                        stroke,
+                        sampledPoints,
+                        strokeStyle,
+                        useSmoothCurve,
+                        frameIndex,
+                        sIdx,
+                        Math.max(1, App.state.loopFrames || 4),
+                        rand
+                    );
+                } else if (useSmoothCurve) {
                     const avgPressure = strokeHasPressure(sampledPoints)
                         ? sampledPoints.reduce((acc, pt) => acc + (pt.p ?? 1), 0) / sampledPoints.length
                         : 1;
@@ -1233,6 +1462,8 @@
         renderSimpleVisibleCanvas,
         renderStyledVisibleCanvas,
         renderAnimationFrame,
+        resolvePassFxParams,
+        evaluateFxRunnerMask,
         updateCanvasView
     };
 })(window.DrawApp = window.DrawApp || {});

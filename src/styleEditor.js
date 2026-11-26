@@ -57,7 +57,19 @@
         loopFrames: 4,
         boilSeed: 1,
         fidelity: 100,
-        pathRandomness: 0
+        pathRandomness: 0,
+        fxRunner: {
+            enabled: false,
+            direction: 'start-end',
+            offMode: 'plain',
+            startPos: 20,
+            fxLength: 65,
+            speed: 100,
+            loop: true,
+            loopSpace: 35,
+            randomize: 0,
+            stagger: 0
+        }
     };
     const paramResetEntries = [];
 
@@ -274,14 +286,72 @@
                 isDefault: () => spec.getCur() === spec.def
             });
         });
+
+        // 5. Global FX Runner sub-group parameters (not included in presets)
+        const fxDef = GLOBAL_DEFAULTS.fxRunner;
+        const fxRangeSpecs = [
+            { label: 'Start pos %', el: d.fxRunnerStartPosNumberInput, range: d.fxRunnerStartPosInput, def: fxDef.startPos, getCur: () => App.state.fxRunner.startPos },
+            { label: 'FX length %', el: d.fxRunnerLengthNumberInput, range: d.fxRunnerLengthInput, def: fxDef.fxLength, getCur: () => App.state.fxRunner.fxLength },
+            { label: 'Speed %', el: d.fxRunnerSpeedNumberInput, range: d.fxRunnerSpeedInput, def: fxDef.speed, getCur: () => App.state.fxRunner.speed },
+            { label: 'Loop space %', el: d.fxRunnerSpaceNumberInput, range: d.fxRunnerSpaceInput, def: fxDef.loopSpace, getCur: () => App.state.fxRunner.loopSpace, isExtraLocked: () => !App.state.fxRunner.loop },
+            { label: 'Randomize %', el: d.fxRunnerRandomNumberInput, range: d.fxRunnerRandomInput, def: fxDef.randomize, getCur: () => App.state.fxRunner.randomize },
+            { label: 'Stroke stagger %', el: d.fxRunnerStaggerNumberInput, range: d.fxRunnerStaggerInput, def: fxDef.stagger, getCur: () => App.state.fxRunner.stagger }
+        ];
+        fxRangeSpecs.forEach((spec) => {
+            const container = spec.el?.closest('.range-container');
+            if (!container) return;
+            const btn = createParamResetButton(`Reset ${spec.label} to default (${spec.def})`, () => {
+                spec.range.value = spec.def;
+                spec.range.dispatchEvent(new Event('input'));
+                updateParamResetButtons();
+            });
+            container.appendChild(btn);
+            paramResetEntries.push({
+                btn,
+                isDefault: () => spec.getCur() === spec.def,
+                isExtraLocked: spec.isExtraLocked
+            });
+        });
+    }
+
+    function syncFxRunnerUI() {
+        const d = App.dom;
+        const fx = App.state.fxRunner;
+        if (!fx) return;
+        const enabled = Boolean(fx.enabled);
+        if (d.fxRunnerEnabledInput) d.fxRunnerEnabledInput.checked = enabled;
+        if (d.fxRunnerCard) d.fxRunnerCard.classList.toggle('is-enabled', enabled);
+        if (d.fxRunnerOptions) d.fxRunnerOptions.style.display = enabled ? 'flex' : 'none';
+        if (d.fxRunnerDirectionSelect) d.fxRunnerDirectionSelect.value = fx.direction || 'start-end';
+        if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.value = fx.offMode || 'plain';
+        if (d.fxRunnerStartPosInput) d.fxRunnerStartPosInput.value = fx.startPos;
+        if (d.fxRunnerStartPosNumberInput) d.fxRunnerStartPosNumberInput.value = fx.startPos;
+        if (d.fxRunnerLengthInput) d.fxRunnerLengthInput.value = fx.fxLength;
+        if (d.fxRunnerLengthNumberInput) d.fxRunnerLengthNumberInput.value = fx.fxLength;
+        if (d.fxRunnerSpeedInput) d.fxRunnerSpeedInput.value = fx.speed;
+        if (d.fxRunnerSpeedNumberInput) d.fxRunnerSpeedNumberInput.value = fx.speed;
+        if (d.fxRunnerLoopInput) d.fxRunnerLoopInput.checked = Boolean(fx.loop);
+        if (d.fxRunnerSpaceInput) d.fxRunnerSpaceInput.value = fx.loopSpace;
+        if (d.fxRunnerSpaceNumberInput) d.fxRunnerSpaceNumberInput.value = fx.loopSpace;
+        if (d.fxRunnerRandomInput) d.fxRunnerRandomInput.value = fx.randomize;
+        if (d.fxRunnerRandomNumberInput) d.fxRunnerRandomNumberInput.value = fx.randomize;
+        if (d.fxRunnerStaggerInput) d.fxRunnerStaggerInput.value = fx.stagger;
+        if (d.fxRunnerStaggerNumberInput) d.fxRunnerStaggerNumberInput.value = fx.stagger;
+
+        const spaceLocked = App.state.isAnimating || !fx.loop;
+        if (d.fxRunnerSpaceRow) d.fxRunnerSpaceRow.classList.toggle('is-dimmed', !fx.loop);
+        if (d.fxRunnerSpaceInput) d.fxRunnerSpaceInput.disabled = spaceLocked;
+        if (d.fxRunnerSpaceNumberInput) d.fxRunnerSpaceNumberInput.disabled = spaceLocked;
+        updateParamResetButtons();
     }
 
     function updateParamResetButtons(globallyDisabled = false) {
         const animLocked = globallyDisabled || App.state.isAnimating;
-        paramResetEntries.forEach(({ btn, isDefault }) => {
+        paramResetEntries.forEach(({ btn, isDefault, isExtraLocked }) => {
             const atDefault = isDefault();
+            const extraLock = isExtraLocked ? isExtraLocked() : false;
             btn.classList.toggle('is-default', atDefault);
-            btn.disabled = animLocked || atDefault;
+            btn.disabled = animLocked || atDefault || extraLock;
         });
         updateSaveDefaultButtonState(animLocked);
     }
@@ -717,6 +787,8 @@
         resetSelectedStyle,
         deleteSelectedStyle,
         updateDeleteButtonStyle,
-        updateParamResetButtons
+        updateParamResetButtons,
+        syncFxRunnerUI,
+        FX_RUNNER_DEFAULTS: GLOBAL_DEFAULTS.fxRunner
     };
 })(window.DrawApp = window.DrawApp || {});

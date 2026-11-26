@@ -815,6 +815,100 @@
                                         <input type="number" id="pathRandomNumberInput" min="0" max="100" value="0" step="1">
                                     </div>
                                 </div>
+
+                                <!-- Sub-group: FX Runner (Global motion option, excluded from style presets) -->
+                                <div id="fxRunnerCard" class="fx-runner-card">
+                                    <div class="fx-runner-header">
+                                        <label class="fx-runner-title" for="fxRunnerEnabledInput" title="Turn style FX on/off sequentially along each path's nodes so the effect travels along strokes (global setting, not saved in presets)">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                                            </svg>
+                                            <span>FX Runner</span>
+                                        </label>
+                                        <label class="toggle-switch" title="Toggle traveling FX along paths">
+                                            <input type="checkbox" id="fxRunnerEnabledInput">
+                                            <span class="toggle-track"></span>
+                                        </label>
+                                    </div>
+                                    <div id="fxRunnerOptions" class="fx-runner-body" style="display: none;">
+                                        <div class="editor-row">
+                                            <label for="fxRunnerDirectionSelect" title="Direction the FX wave travels along each path">Direction</label>
+                                            <select id="fxRunnerDirectionSelect">
+                                                <option value="start-end">Start → End</option>
+                                                <option value="end-start">End → Start</option>
+                                                <option value="ping-pong">Ping-Pong ⇄</option>
+                                                <option value="center-out">Center → Out</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerOffModeSelect" title="How segments render where FX is turned off">Off style</label>
+                                            <select id="fxRunnerOffModeSelect">
+                                                <option value="plain">Plain (No FX)</option>
+                                                <option value="fade">Fade (30%)</option>
+                                                <option value="hide">Hide</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerStartPosInput" title="Starting position along the path on frame 1 (%)">Start pos %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerStartPosInput" min="0" max="100" value="20" step="1">
+                                                <input type="number" id="fxRunnerStartPosNumberInput" min="0" max="100" value="20" step="1">
+                                            </div>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerLengthInput" title="Portion of the path with FX active at once (%)">FX length %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerLengthInput" min="5" max="95" value="65" step="1">
+                                                <input type="number" id="fxRunnerLengthNumberInput" min="5" max="95" value="65" step="1">
+                                            </div>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerSpeedInput" title="How fast the FX travels along the path (100% = 1 full path per loop)">Speed %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerSpeedInput" min="0" max="400" value="100" step="5">
+                                                <input type="number" id="fxRunnerSpeedNumberInput" min="0" max="400" value="100" step="5">
+                                            </div>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerLoopInput" title="When ON, the FX wraps around and comes back continuously; when OFF, it passes once and leaves">Loop</label>
+                                            <div class="toggle-row-control">
+                                                <label class="toggle-switch">
+                                                    <input type="checkbox" id="fxRunnerLoopInput" checked>
+                                                    <span class="toggle-track"></span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <div id="fxRunnerSpaceRow" class="editor-row">
+                                            <label for="fxRunnerSpaceInput" title="Gap between repeating FX waves when Loop is ON (%)">Loop space %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerSpaceInput" min="0" max="200" value="35" step="1">
+                                                <input type="number" id="fxRunnerSpaceNumberInput" min="0" max="200" value="35" step="1">
+                                            </div>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerRandomInput" title="Randomizes Start pos %, FX length %, and Speed % independently for every redraw pass (%)">Randomize %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerRandomInput" min="0" max="100" value="0" step="1">
+                                                <input type="number" id="fxRunnerRandomNumberInput" min="0" max="100" value="0" step="1">
+                                            </div>
+                                        </div>
+
+                                        <div class="editor-row">
+                                            <label for="fxRunnerStaggerInput" title="Offsets starting phase between different strokes on a layer for cascading motion (%)">Stroke stagger %</label>
+                                            <div class="range-container">
+                                                <input type="range" id="fxRunnerStaggerInput" min="0" max="100" value="0" step="1">
+                                                <input type="number" id="fxRunnerStaggerNumberInput" min="0" max="100" value="0" step="1">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </details>
 

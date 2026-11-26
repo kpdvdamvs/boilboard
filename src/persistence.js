@@ -31,6 +31,7 @@
             animationFPS: state.currentAnimationFPS,
             loopFrames: state.loopFrames,
             boilSeed: state.boilSeed,
+            fxRunner: App.utils.deepCopy(state.fxRunner),
             exportTransparentBg: state.exportTransparentBg,
             exportFormat: state.exportFormat,
             exportScope: state.exportScope
@@ -79,6 +80,15 @@
         if (typeof loadedState.animationFPS === 'number') state.currentAnimationFPS = loadedState.animationFPS;
         if (typeof loadedState.loopFrames === 'number') state.loopFrames = Math.max(1, Math.min(30, loadedState.loopFrames));
         if (typeof loadedState.boilSeed === 'number') state.boilSeed = Math.max(1, Math.min(99999, Math.round(loadedState.boilSeed)));
+        const fxDefaults = App.styleEditor?.FX_RUNNER_DEFAULTS || {
+            enabled: false, direction: 'start-end', offMode: 'plain',
+            startPos: 20, fxLength: 65, speed: 100, loop: true, loopSpace: 35, randomize: 0, stagger: 0
+        };
+        if (loadedState.fxRunner && typeof loadedState.fxRunner === 'object') {
+            state.fxRunner = { ...fxDefaults, ...loadedState.fxRunner };
+        } else {
+            state.fxRunner = { ...fxDefaults };
+        }
         if (typeof loadedState.exportTransparentBg === 'boolean') state.exportTransparentBg = loadedState.exportTransparentBg;
         if (typeof loadedState.exportFormat === 'string') state.exportFormat = loadedState.exportFormat;
         if (typeof loadedState.exportScope === 'string') state.exportScope = loadedState.exportScope;
@@ -98,6 +108,7 @@
         d.loopFramesInput.value = state.loopFrames;
         d.loopFramesNumberInput.value = state.loopFrames;
         d.boilSeedInput.value = state.boilSeed;
+        if (App.styleEditor?.syncFxRunnerUI) App.styleEditor.syncFxRunnerUI();
 
         App.styleEditor.populateStyleSelector();
         let styleIndexToShow = 0;

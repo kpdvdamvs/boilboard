@@ -89,6 +89,23 @@
         d.loopFramesNumberInput.disabled = globallyDisabled || state.isAnimating;
         d.boilSeedInput.disabled = globallyDisabled || state.isAnimating;
         d.reseedBoilBtn.disabled = globallyDisabled || state.isAnimating;
+        const fxLocked = globallyDisabled || state.isAnimating;
+        if (d.fxRunnerEnabledInput) d.fxRunnerEnabledInput.disabled = fxLocked;
+        if (d.fxRunnerDirectionSelect) d.fxRunnerDirectionSelect.disabled = fxLocked;
+        if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.disabled = fxLocked;
+        if (d.fxRunnerLoopInput) d.fxRunnerLoopInput.disabled = fxLocked;
+        if (d.fxRunnerStartPosInput) d.fxRunnerStartPosInput.disabled = fxLocked;
+        if (d.fxRunnerStartPosNumberInput) d.fxRunnerStartPosNumberInput.disabled = fxLocked;
+        if (d.fxRunnerLengthInput) d.fxRunnerLengthInput.disabled = fxLocked;
+        if (d.fxRunnerLengthNumberInput) d.fxRunnerLengthNumberInput.disabled = fxLocked;
+        if (d.fxRunnerSpeedInput) d.fxRunnerSpeedInput.disabled = fxLocked;
+        if (d.fxRunnerSpeedNumberInput) d.fxRunnerSpeedNumberInput.disabled = fxLocked;
+        if (d.fxRunnerSpaceInput) d.fxRunnerSpaceInput.disabled = fxLocked || !state.fxRunner.loop;
+        if (d.fxRunnerSpaceNumberInput) d.fxRunnerSpaceNumberInput.disabled = fxLocked || !state.fxRunner.loop;
+        if (d.fxRunnerRandomInput) d.fxRunnerRandomInput.disabled = fxLocked;
+        if (d.fxRunnerRandomNumberInput) d.fxRunnerRandomNumberInput.disabled = fxLocked;
+        if (d.fxRunnerStaggerInput) d.fxRunnerStaggerInput.disabled = fxLocked;
+        if (d.fxRunnerStaggerNumberInput) d.fxRunnerStaggerNumberInput.disabled = fxLocked;
 
         d.viewModeDrawingBtn.disabled = globallyDisabled || state.isAnimating;
         d.viewModePreviewBtn.disabled = globallyDisabled || state.isAnimating;
@@ -397,6 +414,58 @@
             App.animation.refreshStylePreviewIfActive();
             App.persistence.scheduleAutosave();
         });
+
+        // Global FX Runner Sub-group (excluded from style presets)
+        const onFxRunnerChanged = () => {
+            App.styleEditor.syncFxRunnerUI();
+            App.animation.refreshStylePreviewIfActive();
+            App.persistence.scheduleAutosave();
+        };
+        if (d.fxRunnerEnabledInput) {
+            d.fxRunnerEnabledInput.addEventListener('change', (e) => {
+                if (state.isAnimating) return;
+                state.fxRunner.enabled = e.target.checked;
+                onFxRunnerChanged();
+            });
+        }
+        if (d.fxRunnerDirectionSelect) {
+            d.fxRunnerDirectionSelect.addEventListener('change', (e) => {
+                if (state.isAnimating) return;
+                state.fxRunner.direction = e.target.value;
+                onFxRunnerChanged();
+            });
+        }
+        if (d.fxRunnerOffModeSelect) {
+            d.fxRunnerOffModeSelect.addEventListener('change', (e) => {
+                if (state.isAnimating) return;
+                state.fxRunner.offMode = e.target.value;
+                onFxRunnerChanged();
+            });
+        }
+        if (d.fxRunnerLoopInput) {
+            d.fxRunnerLoopInput.addEventListener('change', (e) => {
+                if (state.isAnimating) return;
+                state.fxRunner.loop = e.target.checked;
+                onFxRunnerChanged();
+            });
+        }
+        const bindFxRange = (rangeEl, numEl, key) => {
+            if (!rangeEl || !numEl) return;
+            App.styleEditor.bindGlobalRangeNumber(rangeEl, numEl, (v) => {
+                if (v === state.fxRunner[key]) return;
+                state.fxRunner[key] = v;
+                App.styleEditor.updateParamResetButtons();
+                App.animation.refreshStylePreviewIfActive();
+                App.persistence.scheduleAutosave();
+            });
+        };
+        bindFxRange(d.fxRunnerStartPosInput, d.fxRunnerStartPosNumberInput, 'startPos');
+        bindFxRange(d.fxRunnerLengthInput, d.fxRunnerLengthNumberInput, 'fxLength');
+        bindFxRange(d.fxRunnerSpeedInput, d.fxRunnerSpeedNumberInput, 'speed');
+        bindFxRange(d.fxRunnerSpaceInput, d.fxRunnerSpaceNumberInput, 'loopSpace');
+        bindFxRange(d.fxRunnerRandomInput, d.fxRunnerRandomNumberInput, 'randomize');
+        bindFxRange(d.fxRunnerStaggerInput, d.fxRunnerStaggerNumberInput, 'stagger');
+        App.styleEditor.syncFxRunnerUI();
 
         window.addEventListener('beforeunload', App.persistence.flushAutosave);
 
