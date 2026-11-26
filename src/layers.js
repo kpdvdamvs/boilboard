@@ -31,25 +31,44 @@
         return `Layer ${nextNum}`;
     }
 
-    function createLayer(name = null, id = null, styleName = null, opacity = 1.0) {
+    function createLayer(name = null, id = null, styleName = null, opacity = 1.0, styleObj = null) {
         const layerId = id || `layer_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         const resolvedName = (typeof name === 'string' && name.trim()) ? name.trim() : getNextLayerName();
-        const activeStyleName = styleName || getActiveLayer()?.styleName || getDefaultStyleName();
+        const activeLayer = getActiveLayer();
+        const activeStyleName = styleName || activeLayer?.styleName || getDefaultStyleName();
+        const inheritedStyle = styleObj
+            ? App.styleEditor?.normalizeStyleValues(styleObj)
+            : (styleName
+                ? App.styleEditor?.buildLayerStyle(activeStyleName)
+                : App.styleEditor?.buildLayerStyle(activeStyleName, activeLayer?.style));
         return {
             id: layerId,
             name: resolvedName,
             isVisible: true,
             styleName: activeStyleName,
+            style: inheritedStyle || null,
             opacity: typeof opacity === 'number' ? Math.min(1, Math.max(0.05, opacity)) : 1.0,
             layerHistory: []
         };
     }
 
-    function normalizeLayers(fallbackStyleName) {
+    function normalizeLayers(fallbackStyleName, legacyGlobal = null) {
         const fallback = fallbackStyleName || getDefaultStyleName();
         App.state.layers.forEach((layer) => {
             if (!layer.styleName || !App.sketchStyles.some((s) => s.name === layer.styleName)) {
                 layer.styleName = fallback;
+            }
+            if (!layer.style || typeof layer.style !== 'object') {
+                layer.style = App.styleEditor.buildLayerStyle(layer.styleName);
+                if (legacyGlobal) {
+                    if (typeof legacyGlobal.fidelity === 'number') layer.style.fidelity = legacyGlobal.fidelity;
+                    if (typeof legacyGlobal.pathRandomness === 'number') layer.style.pathRandomness = legacyGlobal.pathRandomness;
+                    if (legacyGlobal.fxRunner && typeof legacyGlobal.fxRunner === 'object') {
+                        layer.style.fxRunner = App.styleEditor.normalizeFxRunner(legacyGlobal.fxRunner);
+                    }
+                }
+            } else {
+                App.styleEditor.ensureLayerStyle(layer);
             }
             if (typeof layer.opacity !== 'number' || isNaN(layer.opacity)) {
                 layer.opacity = 1.0;
@@ -75,10 +94,8 @@
     function syncActiveLayerControls() {
         const layer = getActiveLayer();
         if (!layer) return;
-
-        const styleIdx = App.sketchStyles.findIndex((s) => s.name === layer.styleName);
-        if (styleIdx >= 0 && App.styleEditor?.displayStyleForEditing) {
-            App.styleEditor.displayStyleForEditing(styleIdx);
+        if (App.styleEditor?.displayActiveLayerStyle) {
+            App.styleEditor.displayActiveLayerStyle();
         }
     }
 
@@ -109,17 +126,10 @@
     }
 
     function setActiveLayerStyle(styleName, recordHistory = true) {
-        const layer = getActiveLayer();
-        if (!layer || !styleName || layer.styleName === styleName) return;
-        const beforeState = { styleName: layer.styleName };
-        layer.styleName = styleName;
-        const afterState = { styleName: layer.styleName };
-        if (recordHistory) {
-            App.history.saveLayerState('layer_style', layer.id, beforeState, afterState);
-        } else if (App.persistence?.scheduleAutosave) {
-            App.persistence.scheduleAutosave();
+        const idx = App.sketchStyles.findIndex((s) => s.name === styleName);
+        if (idx >= 0 && App.styleEditor?.applyPresetToActiveLayer) {
+            App.styleEditor.applyPresetToActiveLayer(idx, recordHistory);
         }
-        populateLayerList();
     }
 
     function addLayer() {
@@ -151,6 +161,7 @@
             name: getDuplicateLayerName(source.name),
             isVisible: source.isVisible,
             styleName: source.styleName || getDefaultStyleName(),
+            style: App.styleEditor ? App.utils.deepCopy(App.styleEditor.ensureLayerStyle(source)) : null,
             opacity: typeof source.opacity === 'number' ? source.opacity : 1.0,
             layerHistory: App.utils.deepCopy(source.layerHistory || [])
         };
@@ -163,6 +174,7 @@
         populateLayerList();
         App.renderer.updateCanvasView();
         App.ui.setControlsDisabled(false);
+        App.ui?.showToast?.(`Duplicated "${source.name}"`);
     }
 
     function deleteLayer(targetLayerId = null) {
@@ -327,6 +339,7 @@
                 if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
             }
             populateLayerList();
+            if (App.styleEditor?.updateLayerStyleHeader) App.styleEditor.updateLayerStyleHeader();
         };
 
         input.addEventListener('click', (e) => e.stopPropagation());
@@ -516,6 +529,22 @@
             styleTag.textContent = layer.styleName || getDefaultStyleName();
             metaRow.appendChild(styleTag);
 
+            const isEdited = App.styleEditor?.layerMatchesPreset ? !App.styleEditor.layerMatchesPreset(layer) : false;
+            const editedDot = document.createElement('span');
+            editedDot.classList.add('layer-edited-dot');
+            editedDot.title = 'Modified from base preset';
+            editedDot.textContent = '•';
+            editedDot.style.display = isEdited ? 'inline' : 'none';
+            metaRow.appendChild(editedDot);
+
+            const hasFxRunner = Boolean(layer.style?.fxRunner?.enabled);
+            const fxBadge = document.createElement('span');
+            fxBadge.classList.add('layer-fx-badge');
+            fxBadge.title = 'FX Runner enabled on this layer';
+            fxBadge.textContent = 'FX';
+            fxBadge.style.display = hasFxRunner ? 'inline-block' : 'none';
+            metaRow.appendChild(fxBadge);
+
             const opacityPct = Math.round((layer.opacity ?? 1) * 100);
             const opTag = document.createElement('span');
             opTag.classList.add('layer-opacity-tag');
@@ -677,11 +706,31 @@
         }
     }
 
+    function refreshLayerMetaBadges() {
+        const { layerList } = App.dom;
+        if (!layerList) return;
+        layerList.querySelectorAll('li[data-layer-id]').forEach((li) => {
+            const layer = App.state.layers.find((l) => l.id === li.dataset.layerId);
+            if (!layer) return;
+            const styleTag = li.querySelector('.layer-style-tag');
+            if (styleTag) styleTag.textContent = layer.styleName || getDefaultStyleName();
+            const editedDot = li.querySelector('.layer-edited-dot');
+            if (editedDot && App.styleEditor?.layerMatchesPreset) {
+                editedDot.style.display = !App.styleEditor.layerMatchesPreset(layer) ? 'inline' : 'none';
+            }
+            const fxBadge = li.querySelector('.layer-fx-badge');
+            if (fxBadge) {
+                fxBadge.style.display = layer.style?.fxRunner?.enabled ? 'inline-block' : 'none';
+            }
+        });
+    }
+
     App.layers = {
         createLayer,
         normalizeLayers,
         syncActiveLayerControls,
         setActiveLayerStyle,
+        refreshLayerMetaBadges,
         addLayer,
         duplicateLayer,
         deleteLayer,

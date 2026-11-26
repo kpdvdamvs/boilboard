@@ -1,6 +1,19 @@
 (function (App) {
     'use strict';
 
+    const FX_RUNNER_DEFAULTS = {
+        enabled: false,
+        direction: 'start-end',
+        offMode: 'hide',
+        startPos: 20,
+        fxLength: 65,
+        speed: 100,
+        loop: true,
+        loopSpace: 35,
+        randomize: 0,
+        stagger: 0
+    };
+
     App.constants = {
         MIN_CANVAS_DIM: 100,
         MAX_CANVAS_WIDTH: 2000,
@@ -10,7 +23,8 @@
         CUSTOM_STYLES_KEY: 'boilboard_styles_v4',
         CUSTOM_PALETTE_KEY: 'boilboard_palette_v1',
         LAYER_THUMB_SIZE: 32,
-        GIF_WORKER_SCRIPT_URL: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js'
+        GIF_WORKER_SCRIPT_URL: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
+        FX_RUNNER_DEFAULTS
     };
 
     const DEFAULT_SKETCH_STYLES = [

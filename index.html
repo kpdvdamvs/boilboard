@@ -81,6 +81,7 @@
         </div>
 
         <div class="help-tabs" role="tablist" aria-label="Help sections">
+            <span class="t-tabs-pill" aria-hidden="true"></span>
             <button type="button" class="help-tab active" role="tab" aria-selected="true" data-help-tab="guide">Quick Guide</button>
             <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="shortcuts">Shortcuts</button>
             <button type="button" class="help-tab" role="tab" aria-selected="false" data-help-tab="styles">Styles &amp; FX</button>
@@ -225,8 +226,8 @@
             <div class="help-panel" role="tabpanel" data-help-panel="tips">
                 <div class="help-tips-list">
                     <div class="help-tip-item">
-                        <strong>Mix styles per layer</strong>
-                        <p>Each layer stores its own preset and opacity. Changing a preset updates the <em>currently active</em> layer, so click <strong>+</strong> to add a new layer first, then switch its preset (for example, <strong>Watercolor</strong> below and <strong>Ink Pen</strong> on top).</p>
+                        <strong>Per-layer styles &amp; presets as templates</strong>
+                        <p>Every layer owns its own independent style &amp; FX Runner settings. Choosing a preset copies its initial values onto the <em>active layer only</em>—tweaking sliders never alters other layers using the same preset. Click <strong>+</strong> to save a layer's look (including FX Runner) as a reusable custom preset.</p>
                     </div>
                     <div class="help-tip-item">
                         <strong>Control boil energy with Path Density</strong>
@@ -343,18 +344,21 @@
             </div>
 
             <div class="header-center">
-                <div class="segmented-control" role="group" aria-label="Canvas view mode">
-                    <button id="viewModeDrawingBtn" class="seg-btn active" title="Show the plain drawing">Drawing</button>
-                    <button id="viewModePreviewBtn" class="seg-btn" title="Preview how the current style looks when animated — updates instantly as you edit the style">Style Preview</button>
-                </div>
-                <div id="previewFrameControls" style="display: none;">
-                    <button id="previewFramePrevBtn" title="Previous preview frame" aria-label="Previous preview frame">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-                    </button>
-                    <span id="previewFrameLabel">Frame 1 / 1</span>
-                    <button id="previewFrameNextBtn" title="Next preview frame" aria-label="Next preview frame">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-                    </button>
+                <div class="view-mode-anchor">
+                    <div class="segmented-control" role="group" aria-label="Canvas view mode">
+                        <span class="t-tabs-pill" aria-hidden="true"></span>
+                        <button id="viewModeDrawingBtn" class="seg-btn active" title="Show the plain drawing">Drawing</button>
+                        <button id="viewModePreviewBtn" class="seg-btn" title="Preview how the current style looks when animated — updates instantly as you edit the style">Style Preview</button>
+                    </div>
+                    <div id="previewFrameControls" style="display: none;">
+                        <button id="previewFramePrevBtn" title="Previous preview frame" aria-label="Previous preview frame">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                        </button>
+                        <span id="previewFrameLabel">Frame 1 / 1</span>
+                        <button id="previewFrameNextBtn" title="Next preview frame" aria-label="Next preview frame">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -516,6 +520,7 @@
 
                 <div id="statusOverlay" class="status-overlay">Animating...</div>
                 <div id="exportStatusOverlay" class="status-overlay export-status">Exporting...</div>
+                <div id="studioToast" class="studio-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
                 <div id="colorPalettePopover" class="color-palette-popover" style="display: none;" role="dialog" aria-label="Color palettes">
                     <div class="pal-header">
@@ -526,6 +531,7 @@
                         </div>
                     </div>
                     <div class="pal-tabs" role="tablist" aria-label="Color palette collections">
+                        <span class="t-tabs-pill" aria-hidden="true"></span>
                         <button type="button" class="pal-tab active" data-palette="studio" role="tab" aria-selected="true">Studio</button>
                         <button type="button" class="pal-tab" data-palette="neon" role="tab" aria-selected="false">Neon</button>
                         <button type="button" class="pal-tab" data-palette="pastel" role="tab" aria-selected="false">Pastel</button>
@@ -709,35 +715,111 @@
             </main>
 
             <!-- Right Inspector Sidebar -->
-            <aside class="inspector-sidebar" aria-label="Style and layer inspector">
+            <aside class="inspector-sidebar" aria-label="Layer and style inspector">
 
-                <!-- Style Editor -->
+                <!-- 1. Layers Panel (Top — pick which layer to edit) -->
+                <section id="layerPanel" class="panel-container">
+                    <div class="panel-header">
+                        <h3 class="panel-title">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                                <polyline points="2 17 12 22 22 17"/>
+                                <polyline points="2 12 12 17 22 12"/>
+                            </svg>
+                            Layers
+                        </h3>
+                    </div>
+
+                    <div class="new-layer-bar">
+                        <button id="addLayerBtn" type="button" class="new-layer-btn" title="Add a new layer (inherits active layer style)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                                <line x1="12" y1="8" x2="12" y2="16"/>
+                                <line x1="8" y1="12" x2="16" y2="12"/>
+                            </svg>
+                            <span>New Layer</span>
+                        </button>
+                    </div>
+
+                    <ul id="layerList">
+                        <!-- Layers populated by JS -->
+                    </ul>
+                </section>
+
+                <!-- 2. Global Animation Loop Bar (All Layers) -->
+                <details id="timelinePanel" class="timeline-global-panel">
+                    <summary title="Global playback &amp; loop timing shared by all layers">
+                        <span class="timeline-summary-left">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9"/>
+                                <polyline points="12 7 12 12 15.5 14"/>
+                            </svg>
+                            <span>Loop</span>
+                            <span class="global-scope-pill">All Layers</span>
+                        </span>
+                        <span id="timelineSummaryReadout" class="timeline-summary-right">6 FPS · 4f</span>
+                    </summary>
+                    <div class="editor-controls">
+                        <div class="editor-row">
+                            <label for="fpsInput" title="Animation Frames Per Second (all layers)">Animation FPS</label>
+                            <div class="range-container">
+                                <input type="range" id="fpsInput" min="1" max="30" value="6" step="1">
+                                <input type="number" id="fpsNumberInput" min="1" max="30" value="6" step="1">
+                            </div>
+                        </div>
+
+                        <div class="editor-row">
+                            <label for="loopFramesInput" title="Unique boiling frames in a seamless repeating loop (all layers)">Loop frames</label>
+                            <div class="range-container">
+                                <input type="range" id="loopFramesInput" min="1" max="30" value="4" step="1">
+                                <input type="number" id="loopFramesNumberInput" min="1" max="30" value="4" step="1">
+                            </div>
+                        </div>
+
+                        <div class="editor-row">
+                            <label for="boilSeedInput" title="Deterministic seed for reproducible preview frames and loops (all layers)">Boil seed</label>
+                            <div class="range-container">
+                                <input type="number" id="boilSeedInput" min="1" max="99999" value="1" step="1" style="flex: 1; width: auto;">
+                                <button id="reseedBoilBtn" type="button" class="btn-compact-icon" title="Generate a new random boil seed" aria-label="New boil seed">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- 3. Active Layer Style Editor (edits ONLY the selected layer) -->
                 <section id="styleEditor" class="style-editor-container">
                     <div class="panel-header">
                         <h3 class="panel-title">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/>
                             </svg>
-                            Style Editor
+                            Layer Style
                         </h3>
+                        <div class="style-header-badges">
+                            <span id="layerStyleModifiedBadge" class="style-modified-pill" style="display: none;" title="This layer has local tweaks from its base preset">Edited</span>
+                            <span id="activeLayerStyleBadge" class="active-layer-pill" title="Changes below apply ONLY to this layer">Layer 1</span>
+                        </div>
                     </div>
 
                     <div class="style-preset-bar">
-                        <select id="styleSelect" aria-label="Style preset"></select>
+                        <span class="preset-bar-label" title="Presets load initial values onto the active layer without changing other layers">Preset</span>
+                        <select id="styleSelect" aria-label="Apply style preset to active layer" title="Apply preset template to active layer only"></select>
                         <div class="style-preset-actions">
-                            <button id="addNewStyleBtn" type="button" class="btn-compact-icon" title="Duplicate current style as a new preset" aria-label="Add style preset">
+                            <button id="addNewStyleBtn" type="button" class="btn-compact-icon" title="Save active layer's current style &amp; FX Runner as a new preset" aria-label="Save as new preset">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             </button>
-                            <button id="renameStyleBtn" type="button" class="btn-compact-icon" title="Rename selected style preset" aria-label="Rename style preset">
+                            <button id="renameStyleBtn" type="button" class="btn-compact-icon" title="Rename custom preset" aria-label="Rename custom preset">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                             </button>
-                            <button id="saveStyleDefaultBtn" type="button" class="btn-compact-icon" title="Save current values as default for this custom preset" aria-label="Save custom preset default" style="display: none;">
+                            <button id="saveStyleDefaultBtn" type="button" class="btn-compact-icon" title="Update custom preset template with this layer's current values" aria-label="Update custom preset" style="display: none;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                             </button>
-                            <button id="resetStyleBtn" type="button" class="btn-compact-icon" title="Reset preset to defaults" aria-label="Reset style preset">
+                            <button id="resetStyleBtn" type="button" class="btn-compact-icon" title="Reset active layer back to preset template values" aria-label="Reset layer style to preset">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                             </button>
-                            <button id="randomizeStyleBtn" type="button" class="btn-compact-icon" title="Randomize all style &amp; FX values" aria-label="Randomize style FX">
+                            <button id="randomizeStyleBtn" type="button" class="btn-compact-icon" title="Randomize active layer's style &amp; FX values" aria-label="Randomize layer style FX">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                                     <rect x="3" y="3" width="18" height="18" rx="3" ry="3"/>
                                     <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/>
@@ -747,45 +829,19 @@
                                     <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
                                 </svg>
                             </button>
-                            <button id="deleteStyleBtn" type="button" class="btn-compact-icon danger-icon" title="Delete selected style preset" aria-label="Delete style preset">
+                            <button id="deleteStyleBtn" type="button" class="btn-compact-icon danger-icon" title="Delete custom preset from library" aria-label="Delete custom preset">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                             </button>
                         </div>
                     </div>
 
                     <div class="style-sections">
-                        <!-- Group 1: Motion & Path -->
+                        <!-- Group 1: Motion & Path (Per-Layer) -->
                         <details class="param-group" open>
                             <summary>Motion &amp; Path</summary>
                             <div class="editor-controls">
                                 <div class="editor-row">
-                                    <label for="fpsInput" title="Animation Frames Per Second">Animation FPS</label>
-                                    <div class="range-container">
-                                        <input type="range" id="fpsInput" min="1" max="30" value="6" step="1">
-                                        <input type="number" id="fpsNumberInput" min="1" max="30" value="6" step="1">
-                                    </div>
-                                </div>
-
-                                <div class="editor-row">
-                                    <label for="loopFramesInput" title="Unique boiling frames in a seamless repeating loop">Loop frames</label>
-                                    <div class="range-container">
-                                        <input type="range" id="loopFramesInput" min="1" max="30" value="4" step="1">
-                                        <input type="number" id="loopFramesNumberInput" min="1" max="30" value="4" step="1">
-                                    </div>
-                                </div>
-
-                                <div class="editor-row">
-                                    <label for="boilSeedInput" title="Deterministic seed for reproducible preview frames and loops">Boil seed</label>
-                                    <div class="range-container">
-                                        <input type="number" id="boilSeedInput" min="1" max="99999" value="1" step="1" style="flex: 1; width: auto;">
-                                        <button id="reseedBoilBtn" type="button" class="btn-compact-icon" title="Generate a new random boil seed" aria-label="New boil seed">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="editor-row">
-                                    <label for="redrawsInput" title="Number of sketchy redraw passes per stroke">Redraws</label>
+                                    <label for="redrawsInput" title="Number of sketchy redraw passes per stroke on this layer">Redraws</label>
                                     <div class="range-container">
                                         <input type="range" id="redrawsRangeInput" min="1" max="20" step="1">
                                         <input type="number" id="redrawsInput" min="1" max="20" step="1">
@@ -801,7 +857,7 @@
                                 </div>
 
                                 <div class="editor-row">
-                                    <label for="fidelityInput" title="How closely the animation follows the drawn path (0=Min, 100=Max)">Path fidelity %</label>
+                                    <label for="fidelityInput" title="How closely this layer follows the drawn path (0=Min, 100=Max)">Path fidelity %</label>
                                     <div class="range-container">
                                         <input type="range" id="fidelityInput" min="0" max="100" value="100" step="1">
                                         <input type="number" id="fidelityNumberInput" min="0" max="100" value="100" step="1">
@@ -809,28 +865,29 @@
                                 </div>
 
                                 <div class="editor-row">
-                                    <label for="pathRandomInput" title="Randomizes how the path is sampled each frame (0=same path every frame, above 0=path shifts frame to frame)">Path random</label>
+                                    <label for="pathRandomInput" title="Randomizes how this layer's paths are sampled each frame (0=same path every frame)">Path random</label>
                                     <div class="range-container">
                                         <input type="range" id="pathRandomInput" min="0" max="100" value="0" step="1">
                                         <input type="number" id="pathRandomNumberInput" min="0" max="100" value="0" step="1">
                                     </div>
                                 </div>
 
-                                <!-- Sub-group: FX Runner (Global motion option, excluded from style presets) -->
+                                <!-- Sub-group: FX Runner (Per-layer & saved in presets) -->
                                 <div id="fxRunnerCard" class="fx-runner-card">
                                     <div class="fx-runner-header">
-                                        <label class="fx-runner-title" for="fxRunnerEnabledInput" title="Turn style FX on/off sequentially along each path's nodes so the effect travels along strokes (global setting, not saved in presets)">
+                                        <label class="fx-runner-title" for="fxRunnerEnabledInput" title="Turn style FX on/off sequentially along this layer's path nodes so the effect travels along strokes (saved per layer &amp; in presets)">
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
                                             </svg>
                                             <span>FX Runner</span>
                                         </label>
-                                        <label class="toggle-switch" title="Toggle traveling FX along paths">
+                                        <label class="toggle-switch" title="Toggle traveling FX for this layer">
                                             <input type="checkbox" id="fxRunnerEnabledInput">
                                             <span class="toggle-track"></span>
                                         </label>
                                     </div>
-                                    <div id="fxRunnerOptions" class="fx-runner-body" style="display: none;">
+                                    <div id="fxRunnerOptions" class="fx-runner-accordion" data-open="false" aria-hidden="true">
+                                        <div class="fx-runner-body">
                                         <div class="editor-row">
                                             <label for="fxRunnerDirectionSelect" title="Direction the FX wave travels along each path">Direction</label>
                                             <select id="fxRunnerDirectionSelect">
@@ -901,11 +958,12 @@
                                         </div>
 
                                         <div class="editor-row">
-                                            <label for="fxRunnerStaggerInput" title="Offsets starting phase between different strokes on a layer for cascading motion (%)">Stroke stagger %</label>
+                                            <label for="fxRunnerStaggerInput" title="Offsets starting phase between different strokes on this layer for cascading motion (%)">Stroke stagger %</label>
                                             <div class="range-container">
                                                 <input type="range" id="fxRunnerStaggerInput" min="0" max="100" value="0" step="1">
                                                 <input type="number" id="fxRunnerStaggerNumberInput" min="0" max="100" value="0" step="1">
                                             </div>
+                                        </div>
                                         </div>
                                     </div>
                                 </div>
@@ -1145,35 +1203,6 @@
                             </div>
                         </details>
                     </div>
-                </section>
-
-                <!-- Layers Panel -->
-                <section id="layerPanel" class="panel-container">
-                    <div class="panel-header">
-                        <h3 class="panel-title">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-                                <polyline points="2 17 12 22 22 17"/>
-                                <polyline points="2 12 12 17 22 12"/>
-                            </svg>
-                            Layers
-                        </h3>
-                    </div>
-
-                    <div class="new-layer-bar">
-                        <button id="addLayerBtn" type="button" class="new-layer-btn" title="Add a new layer (inherits active style)">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <rect x="3" y="3" width="18" height="18" rx="3"/>
-                                <line x1="12" y1="8" x2="12" y2="16"/>
-                                <line x1="8" y1="12" x2="16" y2="12"/>
-                            </svg>
-                            <span>New Layer</span>
-                        </button>
-                    </div>
-
-                    <ul id="layerList">
-                        <!-- Layers populated by JS -->
-                    </ul>
                 </section>
 
             </aside>

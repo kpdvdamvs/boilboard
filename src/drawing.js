@@ -91,6 +91,9 @@
                 tab.classList.toggle('active', isMatch);
                 tab.setAttribute('aria-selected', String(isMatch));
             });
+            if (state.paletteOpen) {
+                App.ui?.syncSlidingPill?.(d.paletteTabsContainer, '.pal-tab.active', false);
+            }
         }
 
         if (d.paletteSwatchesGrid) {
@@ -149,12 +152,19 @@
         if (!d.colorPalettePopover) return;
         const next = state.isAnimating ? false : (forceOpen === null ? !state.paletteOpen : Boolean(forceOpen));
         state.paletteOpen = next;
-        d.colorPalettePopover.style.display = next ? 'flex' : 'none';
+        if (App.ui?.setPopoverOpen) {
+            App.ui.setPopoverOpen(d.colorPalettePopover, next, 'flex');
+        } else {
+            d.colorPalettePopover.style.display = next ? 'flex' : 'none';
+        }
         if (d.colorPaletteBtn) {
             d.colorPaletteBtn.classList.toggle('active', next);
             d.colorPaletteBtn.setAttribute('aria-expanded', String(next));
         }
-        if (next) renderColorPalette();
+        if (next) {
+            renderColorPalette();
+            App.ui?.syncSlidingPill?.(d.paletteTabsContainer, '.pal-tab.active', true);
+        }
     }
 
     function pinCurrentColor() {
@@ -165,6 +175,7 @@
         state.savedColors = filtered.slice(0, 18);
         persistSavedColors();
         renderColorPalette();
+        App.ui?.showToast?.(`Pinned ${hex.toUpperCase()}`);
     }
 
     function bindColorPaletteEvents() {
@@ -243,6 +254,7 @@
         const hex = rgbToHex(data[0], data[1], data[2]);
         setInkColor(hex, true);
         switchTool('brush');
+        App.ui?.showToast?.(`Picked ${hex.toUpperCase()}`);
     }
 
     function switchTool(tool) {

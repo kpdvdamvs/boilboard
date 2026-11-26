@@ -77,7 +77,12 @@
         state.isStylePreviewMode = enabled;
         viewModeDrawingBtn.classList.toggle('active', !enabled);
         viewModePreviewBtn.classList.toggle('active', enabled);
-        previewFrameControls.style.display = enabled ? 'flex' : 'none';
+        App.ui?.syncSlidingPill?.(App.dom.viewModeSegmentedControl, '.seg-btn.active', false);
+        if (App.ui?.setPopoverOpen) {
+            App.ui.setPopoverOpen(previewFrameControls, enabled, 'inline-flex');
+        } else {
+            previewFrameControls.style.display = enabled ? 'inline-flex' : 'none';
+        }
         if (enabled) {
             state.previewFrameIndex = 1;
             updatePreviewFrameLabel();

@@ -49,6 +49,10 @@
     }
 
     function getCurrentStyle() {
+        const activeLayer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        if (activeLayer && activeLayer.style && typeof activeLayer.style === 'object') {
+            return activeLayer.style;
+        }
         const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
         if (selectedIndex >= 0 && selectedIndex < App.sketchStyles.length) {
             return App.sketchStyles[selectedIndex];
@@ -57,6 +61,9 @@
     }
 
     function getStyleForLayer(layer) {
+        if (layer && layer.style && typeof layer.style === 'object') {
+            return layer.style;
+        }
         if (layer && layer.styleName) {
             const match = App.sketchStyles.find((s) => s.name === layer.styleName);
             if (match) return match;
@@ -1241,8 +1248,8 @@
         drawCtx.restore();
     }
 
-    function renderStrokeWithFxRunner(drawCtx, stroke, sampledPoints, strokeStyle, useSmoothCurve, rawFrameIndex, strokeIndex, loopFrames, rand) {
-        const fxCfg = App.state.fxRunner;
+    function renderStrokeWithFxRunner(drawCtx, stroke, sampledPoints, strokeStyle, useSmoothCurve, rawFrameIndex, strokeIndex, loopFrames, rand, fxCfg) {
+        if (!fxCfg) return;
         const uSeg = computeSegmentNormalizedPositions(sampledPoints);
         if (uSeg.length === 0) return;
 
@@ -1337,9 +1344,6 @@
             rand = App.utils.createSeededRandom(frameSeed);
         }
 
-        const fidelityNormalized = App.state.currentFidelity / 100.0;
-        const pathRandomness = App.state.currentPathRandomness;
-
         const layersToRender = (options && Array.isArray(options.layers)) ? options.layers : App.state.layers;
         const ignoreVisibility = Boolean(options && options.ignoreVisibility);
         const isMainPreview = targetCtx === App.ctx && !options && !App.state.isAnimating;
@@ -1351,6 +1355,9 @@
             if ((!ignoreVisibility && !layer.isVisible) || !layer.layerHistory || layer.layerHistory.length === 0) return;
 
             const animStyle = getStyleForLayer(layer);
+            const fidelityNormalized = (animStyle.fidelity ?? App.state.currentFidelity ?? 100) / 100.0;
+            const pathRandomness = animStyle.pathRandomness ?? App.state.currentPathRandomness ?? 0;
+            const layerFxRunner = animStyle.fxRunner;
             const useSmoothCurve = Boolean(animStyle.smoothCurve) && (
                 ((animStyle.curveAmount ?? 0) !== 0 && (animStyle.curveFrequency ?? 0) !== 0)
                 || hasMediaFX(animStyle)
@@ -1400,7 +1407,7 @@
                     }
                 }
 
-                if (App.state.fxRunner && App.state.fxRunner.enabled) {
+                if (layerFxRunner && layerFxRunner.enabled) {
                     renderStrokeWithFxRunner(
                         drawCtx,
                         stroke,
@@ -1410,7 +1417,8 @@
                         frameIndex,
                         sIdx,
                         Math.max(1, App.state.loopFrames || 4),
-                        rand
+                        rand,
+                        layerFxRunner
                     );
                 } else if (useSmoothCurve) {
                     const avgPressure = strokeHasPressure(sampledPoints)

@@ -176,7 +176,12 @@
             d.refSettingsBtn.setAttribute('aria-expanded', String(ref.panelOpen));
         }
         if (d.refSettingsPopover) {
-            d.refSettingsPopover.style.display = (hasImage() && ref.panelOpen && !App.state.isAnimating) ? 'flex' : 'none';
+            const shouldShow = hasImage() && ref.panelOpen && !App.state.isAnimating;
+            if (App.ui?.setPopoverOpen) {
+                App.ui.setPopoverOpen(d.refSettingsPopover, shouldShow, 'flex');
+            } else {
+                d.refSettingsPopover.style.display = shouldShow ? 'flex' : 'none';
+            }
         }
 
         const opPct = Math.round(ref.opacity * 100);

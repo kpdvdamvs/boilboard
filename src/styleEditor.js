@@ -6,6 +6,8 @@
         return [
             { prop: 'redraws', range: d.redrawsRangeInput, number: d.redrawsInput, isInt: true, fallback: 1 },
             { prop: 'redrawsRandomSeed', range: d.redrawsRandomSeedRangeInput, number: d.redrawsRandomSeedInput, isInt: true, fallback: 0 },
+            { prop: 'fidelity', range: d.fidelityInput, number: d.fidelityNumberInput, isInt: true, fallback: 100 },
+            { prop: 'pathRandomness', range: d.pathRandomInput, number: d.pathRandomNumberInput, isInt: true, fallback: 0 },
             {
                 prop: 'offsetMin', range: d.offsetMinRangeInput, number: d.offsetMinInput, decimals: 1, fallback: 0,
                 clamp: (style, v) => Math.min(v, style.offsetMax ?? v)
@@ -52,74 +54,174 @@
 
     const styleParamConfigs = getStyleParamConfigs();
     const RESET_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
-    const GLOBAL_DEFAULTS = {
+
+    const FX_RUNNER_DEFAULTS = App.constants?.FX_RUNNER_DEFAULTS || {
+        enabled: false,
+        direction: 'start-end',
+        offMode: 'hide',
+        startPos: 20,
+        fxLength: 65,
+        speed: 100,
+        loop: true,
+        loopSpace: 35,
+        randomize: 0,
+        stagger: 0
+    };
+
+    const GLOBAL_TIMING_DEFAULTS = {
         fps: 6,
         loopFrames: 4,
-        boilSeed: 1,
-        fidelity: 100,
-        pathRandomness: 0,
-        fxRunner: {
-            enabled: false,
-            direction: 'start-end',
-            offMode: 'hide',
-            startPos: 20,
-            fxLength: 65,
-            speed: 100,
-            loop: true,
-            loopSpace: 35,
-            randomize: 0,
-            stagger: 0
-        }
+        boilSeed: 1
     };
+
     const paramResetEntries = [];
 
-    function extractStyleValues(style) {
+    function getDefaultFxRunner() {
+        return { ...FX_RUNNER_DEFAULTS };
+    }
+
+    function normalizeFxRunner(raw) {
+        const base = getDefaultFxRunner();
+        if (!raw || typeof raw !== 'object') return base;
+        return {
+            enabled: Boolean(raw.enabled),
+            direction: typeof raw.direction === 'string' ? raw.direction : base.direction,
+            offMode: typeof raw.offMode === 'string' ? raw.offMode : base.offMode,
+            startPos: typeof raw.startPos === 'number' && !isNaN(raw.startPos) ? raw.startPos : base.startPos,
+            fxLength: typeof raw.fxLength === 'number' && !isNaN(raw.fxLength) ? raw.fxLength : base.fxLength,
+            speed: typeof raw.speed === 'number' && !isNaN(raw.speed) ? raw.speed : base.speed,
+            loop: raw.loop !== undefined ? Boolean(raw.loop) : base.loop,
+            loopSpace: typeof raw.loopSpace === 'number' && !isNaN(raw.loopSpace) ? raw.loopSpace : base.loopSpace,
+            randomize: typeof raw.randomize === 'number' && !isNaN(raw.randomize) ? raw.randomize : base.randomize,
+            stagger: typeof raw.stagger === 'number' && !isNaN(raw.stagger) ? raw.stagger : base.stagger
+        };
+    }
+
+    function formatParamValue(config, numValue) {
+        return config.decimals !== undefined ? Number(numValue.toFixed(config.decimals)) : numValue;
+    }
+
+    function normalizeStyleValues(raw) {
+        const src = (raw && typeof raw === 'object') ? raw : (App.defaultSketchStyles[0] || App.renderer.FALLBACK_STYLE);
         const clean = {};
-        if (!style || typeof style !== 'object') return clean;
-        Object.keys(style).forEach((key) => {
-            if (key === 'name' || key === '_defaults') return;
-            clean[key] = style[key];
+        styleParamConfigs.forEach((config) => {
+            const val = src[config.prop] ?? config.fallback ?? 0;
+            const parsed = config.isInt ? parseInt(val, 10) : parseFloat(val);
+            clean[config.prop] = formatParamValue(config, isNaN(parsed) ? (config.fallback ?? 0) : parsed);
         });
-        return App.utils.deepCopy(clean);
+        clean.lineCap = src.lineCap ?? 'round';
+        clean.smoothCurve = Boolean(src.smoothCurve);
+        clean.fxRunner = normalizeFxRunner(src.fxRunner);
+        return clean;
+    }
+
+    function extractStyleValues(style) {
+        return normalizeStyleValues(style);
     }
 
     function isBuiltinStyle(style) {
         return Boolean(style && App.defaultSketchStyles.some((s) => s.name === style.name));
     }
 
+    function isBuiltinStyleName(name) {
+        return Boolean(name && App.defaultSketchStyles.some((s) => s.name === name));
+    }
+
+    function findPresetByName(name) {
+        if (!name) return null;
+        return App.sketchStyles.find((s) => s.name === name) || null;
+    }
+
+    function getBasePresetForLayer(layer) {
+        if (layer && layer.styleName) {
+            const found = findPresetByName(layer.styleName);
+            if (found) return found;
+        }
+        return App.sketchStyles[0] || App.defaultSketchStyles[0] || App.renderer.FALLBACK_STYLE;
+    }
+
+    function buildLayerStyle(styleName, cloneFromStyle = null) {
+        if (cloneFromStyle && typeof cloneFromStyle === 'object') {
+            return normalizeStyleValues(cloneFromStyle);
+        }
+        const preset = findPresetByName(styleName) || App.sketchStyles[0] || App.defaultSketchStyles[0];
+        return normalizeStyleValues(preset);
+    }
+
+    function ensureLayerStyle(layer) {
+        if (!layer) return normalizeStyleValues(App.sketchStyles[0]);
+        if (!layer.style || typeof layer.style !== 'object') {
+            layer.style = buildLayerStyle(layer.styleName);
+        } else {
+            // Ensure newer properties like fidelity/pathRandomness/fxRunner exist on restored layers
+            if (layer.style.fidelity === undefined) layer.style.fidelity = 100;
+            if (layer.style.pathRandomness === undefined) layer.style.pathRandomness = 0;
+            if (!layer.style.fxRunner || typeof layer.style.fxRunner !== 'object') {
+                layer.style.fxRunner = getDefaultFxRunner();
+            } else {
+                layer.style.fxRunner = normalizeFxRunner(layer.style.fxRunner);
+            }
+        }
+        return layer.style;
+    }
+
+    function getActiveLayerStyle() {
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        if (!layer) return normalizeStyleValues(App.sketchStyles[0]);
+        return ensureLayerStyle(layer);
+    }
+
     function ensureCustomDefaults(style) {
         if (!style || isBuiltinStyle(style)) return;
+        const normalized = normalizeStyleValues(style);
+        Object.assign(style, normalized);
         if (!style._defaults || typeof style._defaults !== 'object') {
-            style._defaults = extractStyleValues(style);
+            style._defaults = App.utils.deepCopy(normalized);
         }
     }
 
     function ensureAllCustomDefaults() {
-        App.sketchStyles.forEach((s) => ensureCustomDefaults(s));
+        App.sketchStyles.forEach((s) => {
+            if (!s.fxRunner) s.fxRunner = getDefaultFxRunner();
+            if (s.fidelity === undefined) s.fidelity = 100;
+            if (s.pathRandomness === undefined) s.pathRandomness = 0;
+            ensureCustomDefaults(s);
+        });
     }
 
-    function getDefaultStyleFor(style) {
-        if (style) {
-            const builtin = App.defaultSketchStyles.find((s) => s.name === style.name);
-            if (builtin) return builtin;
-            if (style._defaults && typeof style._defaults === 'object') {
-                return { name: style.name, ...style._defaults };
-            }
-        }
-        return App.defaultSketchStyles[0] || App.renderer.FALLBACK_STYLE;
+    function fxRunnerMatches(a, b) {
+        const fa = normalizeFxRunner(a);
+        const fb = normalizeFxRunner(b);
+        return fa.enabled === fb.enabled
+            && fa.direction === fb.direction
+            && fa.offMode === fb.offMode
+            && fa.startPos === fb.startPos
+            && fa.fxLength === fb.fxLength
+            && fa.speed === fb.speed
+            && fa.loop === fb.loop
+            && fa.loopSpace === fb.loopSpace
+            && fa.randomize === fb.randomize
+            && fa.stagger === fb.stagger;
     }
 
-    function styleMatchesDefault(style) {
-        if (!style) return true;
-        const defStyle = getDefaultStyleFor(style);
+    function styleValuesMatch(a, b) {
+        if (!a || !b) return false;
         for (const config of styleParamConfigs) {
-            const cur = style[config.prop] ?? config.fallback ?? 0;
-            const def = defStyle[config.prop] ?? config.fallback ?? 0;
-            if (Math.abs(Number(cur) - Number(def)) >= 0.001) return false;
+            const va = a[config.prop] ?? config.fallback ?? 0;
+            const vb = b[config.prop] ?? config.fallback ?? 0;
+            if (Math.abs(Number(va) - Number(vb)) >= 0.001) return false;
         }
-        if ((style.lineCap ?? 'round') !== (defStyle.lineCap ?? 'round')) return false;
-        if (Boolean(style.smoothCurve) !== Boolean(defStyle.smoothCurve)) return false;
+        if ((a.lineCap ?? 'round') !== (b.lineCap ?? 'round')) return false;
+        if (Boolean(a.smoothCurve) !== Boolean(b.smoothCurve)) return false;
+        if (!fxRunnerMatches(a.fxRunner, b.fxRunner)) return false;
         return true;
+    }
+
+    function layerMatchesPreset(layer) {
+        if (!layer) return true;
+        const preset = findPresetByName(layer.styleName);
+        if (!preset) return false;
+        return styleValuesMatch(ensureLayerStyle(layer), normalizeStyleValues(preset));
     }
 
     function createParamResetButton(title, onReset) {
@@ -135,21 +237,31 @@
         return btn;
     }
 
+    function onActiveLayerStyleMutated() {
+        updateLayerStyleHeader();
+        updateParamResetButtons();
+        updateDeleteButtonStyle();
+        if (App.layers?.refreshLayerMetaBadges) {
+            App.layers.refreshLayerMetaBadges();
+        }
+        App.animation.refreshStylePreviewIfActive();
+        if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+    }
+
     function attachPerParamResetButtons() {
         if (paramResetEntries.length > 0) return;
         const d = App.dom;
 
-        // 1. Style range+number parameters
+        // 1. Per-layer style range+number parameters
         styleParamConfigs.forEach((config) => {
             const container = config.number?.closest('.range-container');
             if (!container) return;
             const btn = createParamResetButton(`Reset ${config.prop} to preset default`, () => {
-                const idx = parseInt(d.styleSelect.value, 10);
-                const style = App.sketchStyles[idx];
-                if (!style) return;
-                const defStyle = getDefaultStyleFor(style);
-                const defVal = defStyle[config.prop] ?? config.fallback ?? 0;
-                // Handle min/max pairs cleanly if resetting would cross the paired bound
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                const style = ensureLayerStyle(layer);
+                const basePreset = normalizeStyleValues(getBasePresetForLayer(layer));
+                const defVal = basePreset[config.prop] ?? config.fallback ?? 0;
                 if (config.prop === 'offsetMin' && defVal > style.offsetMax) style.offsetMax = defVal;
                 if (config.prop === 'offsetMax' && defVal < style.offsetMin) style.offsetMin = defVal;
                 if (config.prop === 'thicknessVarMin' && defVal > style.thicknessVarMax) style.thicknessVarMax = defVal;
@@ -157,19 +269,18 @@
                 if (config.prop === 'rotationVarMin' && defVal > style.rotationVarMax) style.rotationVarMax = defVal;
                 if (config.prop === 'rotationVarMax' && defVal < style.rotationVarMin) style.rotationVarMin = defVal;
                 style[config.prop] = formatParamValue(config, parseFloat(defVal));
-                displayStyleForEditing(idx);
-                App.animation.refreshStylePreviewIfActive();
-                saveStylesToStorage();
-                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+                displayActiveLayerStyle();
+                onActiveLayerStyleMutated();
             });
             container.appendChild(btn);
             paramResetEntries.push({
                 btn,
                 isDefault: () => {
-                    const style = App.sketchStyles[parseInt(d.styleSelect.value, 10)];
-                    if (!style) return true;
-                    const defStyle = getDefaultStyleFor(style);
-                    const defVal = formatParamValue(config, parseFloat(defStyle[config.prop] ?? config.fallback ?? 0));
+                    const layer = App.layers.getActiveLayer();
+                    if (!layer) return true;
+                    const style = ensureLayerStyle(layer);
+                    const basePreset = normalizeStyleValues(getBasePresetForLayer(layer));
+                    const defVal = formatParamValue(config, parseFloat(basePreset[config.prop] ?? config.fallback ?? 0));
                     const curVal = formatParamValue(config, parseFloat(style[config.prop] ?? config.fallback ?? 0));
                     return curVal === defVal;
                 }
@@ -183,22 +294,20 @@
             d.lineCapSelect.parentNode.insertBefore(wrap, d.lineCapSelect);
             wrap.appendChild(d.lineCapSelect);
             const btn = createParamResetButton('Reset line cap to preset default', () => {
-                const idx = parseInt(d.styleSelect.value, 10);
-                const style = App.sketchStyles[idx];
-                if (!style) return;
-                style.lineCap = getDefaultStyleFor(style).lineCap ?? 'round';
-                displayStyleForEditing(idx);
-                App.animation.refreshStylePreviewIfActive();
-                saveStylesToStorage();
-                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                const style = ensureLayerStyle(layer);
+                style.lineCap = getBasePresetForLayer(layer).lineCap ?? 'round';
+                displayActiveLayerStyle();
+                onActiveLayerStyleMutated();
             });
             wrap.appendChild(btn);
             paramResetEntries.push({
                 btn,
                 isDefault: () => {
-                    const style = App.sketchStyles[parseInt(d.styleSelect.value, 10)];
-                    if (!style) return true;
-                    return (style.lineCap ?? 'round') === (getDefaultStyleFor(style).lineCap ?? 'round');
+                    const layer = App.layers.getActiveLayer();
+                    if (!layer) return true;
+                    return (ensureLayerStyle(layer).lineCap ?? 'round') === (getBasePresetForLayer(layer).lineCap ?? 'round');
                 }
             });
         }
@@ -212,66 +321,30 @@
                 toggleRow.parentNode.insertBefore(wrap, toggleRow);
                 wrap.appendChild(toggleRow);
                 const btn = createParamResetButton('Reset smooth joins to preset default', () => {
-                    const idx = parseInt(d.styleSelect.value, 10);
-                    const style = App.sketchStyles[idx];
-                    if (!style) return;
-                    style.smoothCurve = Boolean(getDefaultStyleFor(style).smoothCurve);
-                    displayStyleForEditing(idx);
-                    App.animation.refreshStylePreviewIfActive();
-                    saveStylesToStorage();
-                    if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+                    const layer = App.layers.getActiveLayer();
+                    if (!layer) return;
+                    ensureLayerStyle(layer).smoothCurve = Boolean(getBasePresetForLayer(layer).smoothCurve);
+                    displayActiveLayerStyle();
+                    onActiveLayerStyleMutated();
                 });
                 wrap.appendChild(btn);
                 paramResetEntries.push({
                     btn,
                     isDefault: () => {
-                        const style = App.sketchStyles[parseInt(d.styleSelect.value, 10)];
-                        if (!style) return true;
-                        return Boolean(style.smoothCurve) === Boolean(getDefaultStyleFor(style).smoothCurve);
+                        const layer = App.layers.getActiveLayer();
+                        if (!layer) return true;
+                        return Boolean(ensureLayerStyle(layer).smoothCurve) === Boolean(getBasePresetForLayer(layer).smoothCurve);
                     }
                 });
             }
         }
 
-        // 4. Global Motion & Path parameters (FPS, Loop frames, Path fidelity, Path random)
+        // 4. Global Timeline Loop parameters (All Layers: FPS, Loop frames, Boil seed)
         const globalSpecs = [
-            {
-                label: 'Animation FPS',
-                el: d.fpsNumberInput,
-                range: d.fpsInput,
-                def: GLOBAL_DEFAULTS.fps,
-                getCur: () => App.state.currentAnimationFPS
-            },
-            {
-                label: 'Loop frames',
-                el: d.loopFramesNumberInput,
-                range: d.loopFramesInput,
-                def: GLOBAL_DEFAULTS.loopFrames,
-                getCur: () => App.state.loopFrames
-            },
-            {
-                label: 'Boil seed',
-                el: d.boilSeedInput,
-                range: d.boilSeedInput,
-                def: GLOBAL_DEFAULTS.boilSeed,
-                getCur: () => App.state.boilSeed
-            },
-            {
-                label: 'Path fidelity %',
-                el: d.fidelityNumberInput,
-                range: d.fidelityInput,
-                def: GLOBAL_DEFAULTS.fidelity,
-                getCur: () => App.state.currentFidelity
-            },
-            {
-                label: 'Path random',
-                el: d.pathRandomNumberInput,
-                range: d.pathRandomInput,
-                def: GLOBAL_DEFAULTS.pathRandomness,
-                getCur: () => App.state.currentPathRandomness
-            }
+            { label: 'Animation FPS', el: d.fpsNumberInput, range: d.fpsInput, def: GLOBAL_TIMING_DEFAULTS.fps, getCur: () => App.state.currentAnimationFPS },
+            { label: 'Loop frames', el: d.loopFramesNumberInput, range: d.loopFramesInput, def: GLOBAL_TIMING_DEFAULTS.loopFrames, getCur: () => App.state.loopFrames },
+            { label: 'Boil seed', el: d.boilSeedInput, range: d.boilSeedInput, def: GLOBAL_TIMING_DEFAULTS.boilSeed, getCur: () => App.state.boilSeed }
         ];
-
         globalSpecs.forEach((spec) => {
             const container = spec.el?.closest('.range-container');
             if (!container) return;
@@ -287,41 +360,71 @@
             });
         });
 
-        // 5. Global FX Runner sub-group parameters (not included in presets)
-        const fxDef = GLOBAL_DEFAULTS.fxRunner;
+        // 5. Per-layer FX Runner sub-group parameters (reset against base preset's fxRunner!)
         const fxRangeSpecs = [
-            { label: 'Start pos %', el: d.fxRunnerStartPosNumberInput, range: d.fxRunnerStartPosInput, def: fxDef.startPos, getCur: () => App.state.fxRunner.startPos },
-            { label: 'FX length %', el: d.fxRunnerLengthNumberInput, range: d.fxRunnerLengthInput, def: fxDef.fxLength, getCur: () => App.state.fxRunner.fxLength },
-            { label: 'Speed %', el: d.fxRunnerSpeedNumberInput, range: d.fxRunnerSpeedInput, def: fxDef.speed, getCur: () => App.state.fxRunner.speed },
-            { label: 'Loop space %', el: d.fxRunnerSpaceNumberInput, range: d.fxRunnerSpaceInput, def: fxDef.loopSpace, getCur: () => App.state.fxRunner.loopSpace, isExtraLocked: () => !App.state.fxRunner.loop },
-            { label: 'Randomize %', el: d.fxRunnerRandomNumberInput, range: d.fxRunnerRandomInput, def: fxDef.randomize, getCur: () => App.state.fxRunner.randomize },
-            { label: 'Stroke stagger %', el: d.fxRunnerStaggerNumberInput, range: d.fxRunnerStaggerInput, def: fxDef.stagger, getCur: () => App.state.fxRunner.stagger }
+            { label: 'Start pos %', key: 'startPos', el: d.fxRunnerStartPosNumberInput, range: d.fxRunnerStartPosInput },
+            { label: 'FX length %', key: 'fxLength', el: d.fxRunnerLengthNumberInput, range: d.fxRunnerLengthInput },
+            { label: 'Speed %', key: 'speed', el: d.fxRunnerSpeedNumberInput, range: d.fxRunnerSpeedInput },
+            { label: 'Loop space %', key: 'loopSpace', el: d.fxRunnerSpaceNumberInput, range: d.fxRunnerSpaceInput, isExtraLocked: () => !getActiveLayerStyle().fxRunner.loop },
+            { label: 'Randomize %', key: 'randomize', el: d.fxRunnerRandomNumberInput, range: d.fxRunnerRandomInput },
+            { label: 'Stroke stagger %', key: 'stagger', el: d.fxRunnerStaggerNumberInput, range: d.fxRunnerStaggerInput }
         ];
         fxRangeSpecs.forEach((spec) => {
             const container = spec.el?.closest('.range-container');
             if (!container) return;
-            const btn = createParamResetButton(`Reset ${spec.label} to default (${spec.def})`, () => {
-                spec.range.value = spec.def;
+            const btn = createParamResetButton(`Reset ${spec.label} to preset default`, () => {
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                const defFx = normalizeFxRunner(getBasePresetForLayer(layer).fxRunner);
+                spec.range.value = defFx[spec.key];
                 spec.range.dispatchEvent(new Event('input'));
                 updateParamResetButtons();
             });
             container.appendChild(btn);
             paramResetEntries.push({
                 btn,
-                isDefault: () => spec.getCur() === spec.def,
+                isDefault: () => {
+                    const layer = App.layers.getActiveLayer();
+                    if (!layer) return true;
+                    const curFx = normalizeFxRunner(ensureLayerStyle(layer).fxRunner);
+                    const defFx = normalizeFxRunner(getBasePresetForLayer(layer).fxRunner);
+                    return curFx[spec.key] === defFx[spec.key];
+                },
                 isExtraLocked: spec.isExtraLocked
             });
         });
     }
 
+    function updateTimelineSummary() {
+        const el = App.dom.timelineSummaryReadout;
+        if (!el) return;
+        const fps = App.state.currentAnimationFPS || 6;
+        const frames = App.state.loopFrames || 4;
+        el.textContent = `${fps} FPS · ${frames}f`;
+    }
+
+    function updateLayerStyleHeader() {
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        if (App.dom.activeLayerStyleBadge) {
+            App.dom.activeLayerStyleBadge.textContent = layer ? layer.name : 'No Layer';
+        }
+        if (App.dom.layerStyleModifiedBadge) {
+            const modified = Boolean(layer && !layerMatchesPreset(layer));
+            App.dom.layerStyleModifiedBadge.style.display = modified ? 'inline-flex' : 'none';
+        }
+    }
+
     function syncFxRunnerUI() {
         const d = App.dom;
-        const fx = App.state.fxRunner;
-        if (!fx) return;
+        const style = getActiveLayerStyle();
+        const fx = normalizeFxRunner(style.fxRunner);
         const enabled = Boolean(fx.enabled);
         if (d.fxRunnerEnabledInput) d.fxRunnerEnabledInput.checked = enabled;
         if (d.fxRunnerCard) d.fxRunnerCard.classList.toggle('is-enabled', enabled);
-        if (d.fxRunnerOptions) d.fxRunnerOptions.style.display = enabled ? 'flex' : 'none';
+        if (d.fxRunnerOptions) {
+            d.fxRunnerOptions.dataset.open = String(enabled);
+            d.fxRunnerOptions.setAttribute('aria-hidden', String(!enabled));
+        }
         if (d.fxRunnerDirectionSelect) d.fxRunnerDirectionSelect.value = fx.direction || 'start-end';
         if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.value = fx.offMode || 'hide';
         if (d.fxRunnerStartPosInput) d.fxRunnerStartPosInput.value = fx.startPos;
@@ -359,30 +462,26 @@
     function updateSaveDefaultButtonState(locked = false) {
         const btn = App.dom.saveStyleDefaultBtn;
         if (!btn) return;
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        const current = App.sketchStyles[selectedIndex];
-        const isCustom = Boolean(current && !isBuiltinStyle(current));
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        const preset = layer ? findPresetByName(layer.styleName) : null;
+        const isCustom = Boolean(preset && !isBuiltinStyle(preset));
         btn.style.display = isCustom ? 'inline-flex' : 'none';
         if (!isCustom) {
             btn.disabled = true;
             return;
         }
-        ensureCustomDefaults(current);
-        const atDefault = styleMatchesDefault(current);
-        btn.disabled = locked || App.state.isAnimating || atDefault;
-        btn.title = atDefault
-            ? `"${current.name}" already matches its saved default`
-            : `Save current values as default for "${current.name}"`;
-    }
-
-    function formatParamValue(config, numValue) {
-        return config.decimals !== undefined ? Number(numValue.toFixed(config.decimals)) : numValue;
+        const atPreset = layerMatchesPreset(layer);
+        btn.disabled = locked || App.state.isAnimating || atPreset;
+        btn.title = atPreset
+            ? `"${preset.name}" already matches this layer's values`
+            : `Update custom preset "${preset.name}" with this layer's current values`;
     }
 
     function applyStyleParamChange(config, rawValue) {
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-        const style = App.sketchStyles[selectedIndex];
+        if (App.state.isAnimating) return;
+        const layer = App.layers.getActiveLayer();
+        if (!layer) return;
+        const style = ensureLayerStyle(layer);
 
         let numValue = config.isInt ? parseInt(rawValue, 10) : parseFloat(rawValue);
         if (isNaN(numValue)) numValue = config.fallback ?? 0;
@@ -402,41 +501,86 @@
         if (numValue === prevValue) return;
 
         style[config.prop] = numValue;
-        updateParamResetButtons();
-        App.animation.refreshStylePreviewIfActive();
-        saveStylesToStorage();
-        if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        onActiveLayerStyleMutated();
     }
 
     function bindStyleParamControls() {
-        const { styleSelect, lineCapSelect, smoothCurveInput } = App.dom;
+        const d = App.dom;
         attachPerParamResetButtons();
+
         styleParamConfigs.forEach((config) => {
             config.range.addEventListener('input', (e) => applyStyleParamChange(config, e.target.value));
             config.number.addEventListener('input', (e) => applyStyleParamChange(config, e.target.value));
         });
 
-        lineCapSelect.addEventListener('change', (e) => {
-            const selectedIndex = parseInt(styleSelect.value, 10);
-            if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-            App.sketchStyles[selectedIndex].lineCap = e.target.value;
-            updateParamResetButtons();
-            App.animation.refreshStylePreviewIfActive();
-            saveStylesToStorage();
-            if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        d.lineCapSelect.addEventListener('change', (e) => {
+            if (App.state.isAnimating) return;
+            const layer = App.layers.getActiveLayer();
+            if (!layer) return;
+            ensureLayerStyle(layer).lineCap = e.target.value;
+            onActiveLayerStyleMutated();
         });
 
-        if (smoothCurveInput) {
-            smoothCurveInput.addEventListener('change', (e) => {
-                const selectedIndex = parseInt(styleSelect.value, 10);
-                if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-                App.sketchStyles[selectedIndex].smoothCurve = e.target.checked;
-                updateParamResetButtons();
-                App.animation.refreshStylePreviewIfActive();
-                saveStylesToStorage();
-                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        if (d.smoothCurveInput) {
+            d.smoothCurveInput.addEventListener('change', (e) => {
+                if (App.state.isAnimating) return;
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                ensureLayerStyle(layer).smoothCurve = e.target.checked;
+                onActiveLayerStyleMutated();
             });
         }
+
+        // Per-layer FX Runner controls
+        const mutateActiveFx = (updater) => {
+            if (App.state.isAnimating) return;
+            const layer = App.layers.getActiveLayer();
+            if (!layer) return;
+            const style = ensureLayerStyle(layer);
+            updater(style.fxRunner);
+            syncFxRunnerUI();
+            onActiveLayerStyleMutated();
+        };
+
+        if (d.fxRunnerEnabledInput) {
+            d.fxRunnerEnabledInput.addEventListener('change', (e) => {
+                mutateActiveFx((fx) => { fx.enabled = e.target.checked; });
+            });
+        }
+        if (d.fxRunnerDirectionSelect) {
+            d.fxRunnerDirectionSelect.addEventListener('change', (e) => {
+                mutateActiveFx((fx) => { fx.direction = e.target.value; });
+            });
+        }
+        if (d.fxRunnerOffModeSelect) {
+            d.fxRunnerOffModeSelect.addEventListener('change', (e) => {
+                mutateActiveFx((fx) => { fx.offMode = e.target.value; });
+            });
+        }
+        if (d.fxRunnerLoopInput) {
+            d.fxRunnerLoopInput.addEventListener('change', (e) => {
+                mutateActiveFx((fx) => { fx.loop = e.target.checked; });
+            });
+        }
+
+        const bindFxRange = (rangeEl, numEl, key) => {
+            if (!rangeEl || !numEl) return;
+            bindGlobalRangeNumber(rangeEl, numEl, (v) => {
+                if (App.state.isAnimating) return;
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                const style = ensureLayerStyle(layer);
+                if (style.fxRunner[key] === v) return;
+                style.fxRunner[key] = v;
+                onActiveLayerStyleMutated();
+            });
+        };
+        bindFxRange(d.fxRunnerStartPosInput, d.fxRunnerStartPosNumberInput, 'startPos');
+        bindFxRange(d.fxRunnerLengthInput, d.fxRunnerLengthNumberInput, 'fxLength');
+        bindFxRange(d.fxRunnerSpeedInput, d.fxRunnerSpeedNumberInput, 'speed');
+        bindFxRange(d.fxRunnerSpaceInput, d.fxRunnerSpaceNumberInput, 'loopSpace');
+        bindFxRange(d.fxRunnerRandomInput, d.fxRunnerRandomNumberInput, 'randomize');
+        bindFxRange(d.fxRunnerStaggerInput, d.fxRunnerStaggerNumberInput, 'stagger');
     }
 
     function bindGlobalRangeNumber(rangeEl, numberEl, onChange) {
@@ -474,13 +618,11 @@
         updateDeleteButtonStyle();
     }
 
-    function displayStyleForEditing(index) {
+    // Displays the ACTIVE LAYER's independent style values in the inspector UI
+    function displayActiveLayerStyle() {
         const { styleSelect, lineCapSelect, smoothCurveInput } = App.dom;
-        if (index < 0 || index >= App.sketchStyles.length) {
-            if (App.sketchStyles.length > 0) index = 0;
-            else return;
-        }
-        const style = App.sketchStyles[index];
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        const style = layer ? ensureLayerStyle(layer) : normalizeStyleValues(App.sketchStyles[0]);
 
         styleParamConfigs.forEach((config) => {
             const rawValue = style[config.prop] ?? config.fallback ?? 0;
@@ -492,11 +634,63 @@
         lineCapSelect.value = style.lineCap ?? 'round';
         if (smoothCurveInput) smoothCurveInput.checked = Boolean(style.smoothCurve);
 
-        if (styleSelect.selectedIndex !== index) {
-            styleSelect.value = index;
+        if (layer && layer.styleName) {
+            const matchIdx = App.sketchStyles.findIndex((s) => s.name === layer.styleName);
+            if (matchIdx >= 0 && styleSelect.selectedIndex !== matchIdx) {
+                styleSelect.value = String(matchIdx);
+            }
         }
+
+        syncFxRunnerUI();
+        updateLayerStyleHeader();
         updateDeleteButtonStyle();
         updateParamResetButtons();
+    }
+
+    // Applies a preset template's initial values to ONLY the active layer
+    function applyPresetToActiveLayer(index, recordHistory = true) {
+        if (App.state.isAnimating) return;
+        if (index < 0 || index >= App.sketchStyles.length) return;
+        const preset = App.sketchStyles[index];
+        if (!preset) return;
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        if (!layer) return;
+
+        const beforeState = {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(ensureLayerStyle(layer))
+        };
+        layer.styleName = preset.name;
+        layer.style = normalizeStyleValues(preset);
+        const afterState = {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(layer.style)
+        };
+
+        if (recordHistory) {
+            App.history.saveLayerState('layer_style', layer.id, beforeState, afterState);
+        } else if (App.persistence?.scheduleAutosave) {
+            App.persistence.scheduleAutosave();
+        }
+        displayActiveLayerStyle();
+        App.layers.populateLayerList();
+        App.animation.refreshStylePreviewIfActive();
+        if (recordHistory) {
+            App.ui?.showToast?.(`Applied "${preset.name}" to ${layer.name}`);
+        }
+    }
+
+    // Back-compat helper used by older callers/tests: syncs active layer UI
+    function displayStyleForEditing(index) {
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        if (layer) {
+            displayActiveLayerStyle();
+            return;
+        }
+        if (index >= 0 && index < App.sketchStyles.length) {
+            App.dom.styleSelect.value = String(index);
+        }
+        displayActiveLayerStyle();
     }
 
     let styleModalMode = null; // 'add' | 'rename'
@@ -516,7 +710,15 @@
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed) || parsed.length === 0) return false;
             App.sketchStyles.length = 0;
-            parsed.forEach((s) => App.sketchStyles.push(App.utils.deepCopy(s)));
+            parsed.forEach((s) => {
+                // Keep factory built-in presets clean & authoritative
+                const builtin = App.defaultSketchStyles.find((d) => d.name === s.name);
+                if (builtin) {
+                    App.sketchStyles.push(App.utils.deepCopy(builtin));
+                } else {
+                    App.sketchStyles.push(App.utils.deepCopy(s));
+                }
+            });
             ensureAllCustomDefaults();
             return true;
         } catch (err) {
@@ -528,18 +730,26 @@
     function openStyleNameModal(mode, initialValue) {
         const d = App.dom;
         styleModalMode = mode;
-        d.styleNameModalTitle.textContent = mode === 'rename' ? 'Rename style preset' : 'New style preset';
-        d.styleNameSaveBtn.textContent = mode === 'rename' ? 'Rename' : 'Create preset';
+        d.styleNameModalTitle.textContent = mode === 'rename' ? 'Rename custom preset' : 'Save layer style as preset';
+        d.styleNameSaveBtn.textContent = mode === 'rename' ? 'Rename' : 'Save preset';
         d.styleNameInput.value = initialValue;
-        d.styleNameOverlay.style.display = 'block';
-        d.styleNameModal.style.display = 'block';
+        if (App.ui?.openModal) {
+            App.ui.openModal(d.styleNameModal, d.styleNameOverlay, 'block');
+        } else {
+            d.styleNameOverlay.style.display = 'block';
+            d.styleNameModal.style.display = 'block';
+        }
         d.styleNameInput.focus();
         d.styleNameInput.select();
     }
 
     function hideStyleNameModal() {
-        App.dom.styleNameOverlay.style.display = 'none';
-        App.dom.styleNameModal.style.display = 'none';
+        if (App.ui?.closeModal) {
+            App.ui.closeModal(App.dom.styleNameModal, App.dom.styleNameOverlay);
+        } else {
+            App.dom.styleNameOverlay.style.display = 'none';
+            App.dom.styleNameModal.style.display = 'none';
+        }
         styleModalMode = null;
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
@@ -557,28 +767,22 @@
         if (styleModalMode === 'rename') {
             if (selectedIndex >= 0 && selectedIndex < App.sketchStyles.length) {
                 const target = App.sketchStyles[selectedIndex];
-                const oldName = target.name;
-                const oldDefault = getDefaultStyleFor(target);
-                target.name = newName;
                 if (!isBuiltinStyle(target)) {
-                    target._defaults = extractStyleValues(oldDefault);
-                } else {
-                    delete target._defaults;
+                    const oldName = target.name;
+                    target.name = newName;
+                    App.state.layers.forEach((l) => {
+                        if (l.styleName === oldName) l.styleName = newName;
+                    });
+                    populateStyleSelector();
+                    App.dom.styleSelect.value = String(selectedIndex);
+                    displayActiveLayerStyle();
+                    App.layers.populateLayerList();
                 }
-                // Keep any layers referencing oldName synced
-                App.state.layers.forEach((l) => {
-                    if (l.styleName === oldName) l.styleName = newName;
-                });
-                populateStyleSelector();
-                App.dom.styleSelect.value = selectedIndex;
-                displayStyleForEditing(selectedIndex);
-                App.layers.populateLayerList();
             }
         } else if (styleModalMode === 'add') {
-            const sourceStyle = (selectedIndex >= 0 && selectedIndex < App.sketchStyles.length)
-                ? App.sketchStyles[selectedIndex]
-                : App.renderer.FALLBACK_STYLE;
-            const values = extractStyleValues(sourceStyle);
+            // Save the active layer's current style (including its FX Runner!) as a new custom preset
+            const activeStyle = getActiveLayerStyle();
+            const values = normalizeStyleValues(activeStyle);
             const newStyle = {
                 name: newName,
                 ...values,
@@ -587,42 +791,59 @@
             App.sketchStyles.push(newStyle);
             const newIndex = App.sketchStyles.length - 1;
             populateStyleSelector();
-            App.dom.styleSelect.value = newIndex;
-            displayStyleForEditing(newIndex);
-            App.layers.setActiveLayerStyle(newStyle.name, true);
+            App.dom.styleSelect.value = String(newIndex);
+            const layer = App.layers.getActiveLayer();
+            if (layer) {
+                layer.styleName = newStyle.name;
+                layer.style = App.utils.deepCopy(values);
+            }
+            displayActiveLayerStyle();
+            App.layers.populateLayerList();
         }
 
+        const committedMode = styleModalMode;
         hideStyleNameModal();
         updateDeleteButtonStyle();
         saveStylesToStorage();
         if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        if (committedMode === 'add') {
+            App.ui?.showToast?.(`Saved preset "${newName}"`, 'success');
+        } else if (committedMode === 'rename') {
+            App.ui?.showToast?.(`Renamed preset to "${newName}"`, 'success');
+        }
     }
 
     function addNewStyle() {
         if (App.state.isAnimating) return;
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        const currentName = App.sketchStyles[selectedIndex]?.name || 'Custom';
-        openStyleNameModal('add', `${currentName} Copy`);
+        const layer = App.layers.getActiveLayer();
+        const baseName = layer?.styleName || App.sketchStyles[0]?.name || 'Custom';
+        openStyleNameModal('add', `${baseName} Custom`);
     }
 
     function renameSelectedStyle() {
         if (App.state.isAnimating) return;
         const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
         if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-        openStyleNameModal('rename', App.sketchStyles[selectedIndex].name || `Style ${selectedIndex + 1}`);
+        const target = App.sketchStyles[selectedIndex];
+        if (isBuiltinStyle(target)) return;
+        openStyleNameModal('rename', target.name || `Style ${selectedIndex + 1}`);
     }
 
     function randomizeSelectedStyle() {
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-        const style = App.sketchStyles[selectedIndex];
-        if (!style) return;
+        if (App.state.isAnimating) return;
+        const layer = App.layers.getActiveLayer();
+        if (!layer) return;
+
+        const beforeState = {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(ensureLayerStyle(layer))
+        };
+        const style = ensureLayerStyle(layer);
 
         const randInt = (min, max) => Math.floor(min + Math.random() * (max - min + 1));
         const randFloat = (min, max, dec = 1) => Number((min + Math.random() * (max - min)).toFixed(dec));
         const chance = (p) => Math.random() < p;
 
-        // Motion & Stroke Jitter (always keep min <= max and readable alpha)
         const offsetMin = randFloat(0, 2.5, 1);
         const offsetMax = Number((offsetMin + randFloat(0.4, 5.0, 1)).toFixed(1));
         const thickMin = randFloat(0, 3.5, 1);
@@ -640,27 +861,23 @@
         style.lineCap = lineCaps[randInt(0, lineCaps.length - 1)];
         style.lineExtension = chance(0.65) ? randFloat(0.5, 4.5, 1) : 0;
 
-        // Wave & Curve
         style.smoothCurve = chance(0.72);
         style.curveAmount = chance(0.75) ? randFloat(0.3, 6.0, 1) : 0;
         style.curveFrequency = randFloat(0.4, 3.5, 1);
         style.curvePhaseRandomness = randFloat(0.1, 1.0, 2);
 
-        // Rotation
         style.rotationVarMin = -rotSpread;
         style.rotationVarMax = rotSpread;
         style.rotationPosition = randInt(0, 100);
         style.rotationPositionRandomSeed = chance(0.5) ? randInt(5, 40) : 0;
         style.rotationRandomSeed = randInt(0, 90);
 
-        // Texture & Nib FX
         style.taper = chance(0.7) ? randInt(15, 100) : 0;
         style.chisel = chance(0.45) ? randInt(25, 95) : 0;
         style.grain = chance(0.55) ? randInt(15, 100) : 0;
         style.breakup = chance(0.45) ? randInt(10, 50) : 0;
         style.splatter = chance(0.42) ? randInt(10, 90) : 0;
 
-        // Stylized FX: feature 1–2 complementary FX strongly so each roll stays distinct and artistic
         const stylizedKeys = ['glow', 'chromatic', 'wash', 'stipple'];
         stylizedKeys.forEach((k) => { style[k] = 0; });
         const featuredCount = chance(0.2) ? 0 : (chance(0.6) ? 1 : 2);
@@ -670,102 +887,109 @@
             style[key] = i === 0 ? randInt(40, 100) : randInt(18, 65);
         }
 
-        displayStyleForEditing(selectedIndex);
-        App.animation.refreshStylePreviewIfActive();
-        saveStylesToStorage();
-        if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        App.history.saveLayerState('layer_style', layer.id, beforeState, {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(style)
+        });
+        displayActiveLayerStyle();
+        onActiveLayerStyleMutated();
+        App.ui?.showToast?.(`Randomized ${layer.name} FX`);
     }
 
+    // Updates a custom preset template with the active layer's current values (for future reuse)
     function saveSelectedStyleDefault() {
         if (App.state.isAnimating) return;
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-        const current = App.sketchStyles[selectedIndex];
-        if (!current || isBuiltinStyle(current)) return;
+        const layer = App.layers.getActiveLayer();
+        if (!layer) return;
+        const preset = findPresetByName(layer.styleName);
+        if (!preset || isBuiltinStyle(preset)) return;
 
-        current._defaults = extractStyleValues(current);
+        const values = normalizeStyleValues(ensureLayerStyle(layer));
+        Object.assign(preset, values);
+        preset._defaults = App.utils.deepCopy(values);
+
+        updateLayerStyleHeader();
         updateDeleteButtonStyle();
         updateParamResetButtons();
+        if (App.layers?.refreshLayerMetaBadges) App.layers.refreshLayerMetaBadges();
         saveStylesToStorage();
         if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        App.ui?.showToast?.(`Updated preset "${preset.name}"`, 'success');
     }
 
+    // Resets ONLY the active layer's style back to its base preset template values
     function resetSelectedStyle() {
         if (App.state.isAnimating) return;
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
-        const current = App.sketchStyles[selectedIndex];
-        if (!current) return;
+        const layer = App.layers.getActiveLayer();
+        if (!layer) return;
+        const basePreset = getBasePresetForLayer(layer);
+        if (!basePreset) return;
 
-        const builtin = App.defaultSketchStyles.find((s) => s.name === current.name);
-        if (builtin) {
-            App.sketchStyles[selectedIndex] = App.utils.deepCopy(builtin);
-        } else {
-            ensureCustomDefaults(current);
-            const savedDefaults = App.utils.deepCopy(current._defaults);
-            App.sketchStyles[selectedIndex] = {
-                name: current.name,
-                ...savedDefaults,
-                _defaults: App.utils.deepCopy(savedDefaults)
-            };
-        }
-        displayStyleForEditing(selectedIndex);
-        App.animation.refreshStylePreviewIfActive();
-        saveStylesToStorage();
-        if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        const beforeState = {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(ensureLayerStyle(layer))
+        };
+        layer.style = normalizeStyleValues(basePreset);
+        App.history.saveLayerState('layer_style', layer.id, beforeState, {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(layer.style)
+        });
+        displayActiveLayerStyle();
+        onActiveLayerStyleMutated();
+        App.ui?.showToast?.(`Reset ${layer.name} to "${basePreset.name}"`);
     }
 
     function deleteSelectedStyle() {
-        if (App.sketchStyles.length <= 1) {
-            alert('Cannot delete the last style template.');
-            return;
-        }
+        if (App.state.isAnimating) return;
         const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) {
-            alert('Error: Invalid style selected.');
-            return;
-        }
+        if (selectedIndex < 0 || selectedIndex >= App.sketchStyles.length) return;
+        const target = App.sketchStyles[selectedIndex];
+        if (!target || isBuiltinStyle(target) || App.sketchStyles.length <= 1) return;
 
-        const styleNameToDelete = App.sketchStyles[selectedIndex].name || `Style ${selectedIndex + 1}`;
-        App.persistence.showConfirmDialog(
-            `Are you sure you want to delete the style "${styleNameToDelete}"?`,
-            () => {
-                App.sketchStyles.splice(selectedIndex, 1);
-                const fallbackName = App.sketchStyles[0]?.name;
-                App.state.layers.forEach((l) => {
-                    if (l.styleName === styleNameToDelete) l.styleName = fallbackName;
-                });
-                populateStyleSelector();
-                App.dom.styleSelect.value = 0;
-                if (App.sketchStyles.length > 0) {
-                    displayStyleForEditing(0);
-                }
-                updateDeleteButtonStyle();
-                App.layers.populateLayerList();
-                App.animation.refreshStylePreviewIfActive();
-                saveStylesToStorage();
-                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        const deletedName = target.name;
+        App.sketchStyles.splice(selectedIndex, 1);
+        const fallbackName = App.sketchStyles[0]?.name || 'Ink Pen';
+
+        // Existing layers KEEP their independent layer.style values — only update missing base name!
+        App.state.layers.forEach((l) => {
+            if (l.styleName === deletedName) {
+                ensureLayerStyle(l);
+                l.styleName = fallbackName;
             }
-        );
+        });
+
+        populateStyleSelector();
+        displayActiveLayerStyle();
+        App.layers.populateLayerList();
+        saveStylesToStorage();
+        if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+        App.ui?.showToast?.(`Deleted preset "${deletedName}"`, 'amber');
     }
 
     function updateDeleteButtonStyle() {
         const disabled = App.state.isAnimating;
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
-        const current = App.sketchStyles[selectedIndex];
-        const builtin = isBuiltinStyle(current);
-        if (current && !builtin) ensureCustomDefaults(current);
-        const hasDefaults = Boolean(current && (builtin || current._defaults));
+        const layer = App.layers?.getActiveLayer ? App.layers.getActiveLayer() : null;
+        const preset = layer ? findPresetByName(layer.styleName) : App.sketchStyles[parseInt(App.dom.styleSelect.value, 10)];
+        const builtin = isBuiltinStyle(preset);
+        const matchesPreset = layer ? layerMatchesPreset(layer) : true;
 
-        App.dom.deleteStyleBtn.disabled = App.sketchStyles.length <= 1 || disabled;
-        if (App.dom.resetStyleBtn) {
-            App.dom.resetStyleBtn.disabled = !hasDefaults || disabled;
-            App.dom.resetStyleBtn.title = builtin
-                ? `Reset "${current.name}" to factory defaults`
-                : (current ? `Reset "${current.name}" to saved default` : 'Reset preset to defaults');
+        if (App.dom.deleteStyleBtn) {
+            App.dom.deleteStyleBtn.disabled = App.sketchStyles.length <= 1 || disabled || builtin;
+            App.dom.deleteStyleBtn.title = builtin
+                ? 'Built-in presets cannot be deleted'
+                : `Delete custom preset "${preset?.name || ''}"`;
         }
         if (App.dom.renameStyleBtn) {
-            App.dom.renameStyleBtn.disabled = disabled || !current;
+            App.dom.renameStyleBtn.disabled = disabled || !preset || builtin;
+            App.dom.renameStyleBtn.title = builtin
+                ? 'Built-in presets cannot be renamed (click + to save a custom copy)'
+                : `Rename custom preset "${preset?.name || ''}"`;
+        }
+        if (App.dom.resetStyleBtn) {
+            App.dom.resetStyleBtn.disabled = disabled || !layer || matchesPreset;
+            App.dom.resetStyleBtn.title = matchesPreset
+                ? `Active layer already matches "${preset?.name || 'preset'}"`
+                : `Reset "${layer?.name || 'layer'}" back to "${preset?.name || 'preset'}" values`;
         }
         updateSaveDefaultButtonState(disabled);
     }
@@ -775,6 +999,16 @@
         bindStyleParamControls,
         bindGlobalRangeNumber,
         displayStyleForEditing,
+        displayActiveLayerStyle,
+        applyPresetToActiveLayer,
+        buildLayerStyle,
+        ensureLayerStyle,
+        getActiveLayerStyle,
+        normalizeStyleValues,
+        normalizeFxRunner,
+        getDefaultFxRunner,
+        layerMatchesPreset,
+        isBuiltinStyleName,
         saveStylesToStorage,
         loadStylesFromStorage,
         ensureAllCustomDefaults,
@@ -788,7 +1022,9 @@
         deleteSelectedStyle,
         updateDeleteButtonStyle,
         updateParamResetButtons,
+        updateLayerStyleHeader,
+        updateTimelineSummary,
         syncFxRunnerUI,
-        FX_RUNNER_DEFAULTS: GLOBAL_DEFAULTS.fxRunner
+        FX_RUNNER_DEFAULTS
     };
 })(window.DrawApp = window.DrawApp || {});

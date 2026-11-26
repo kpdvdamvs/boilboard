@@ -59,8 +59,11 @@
             }
             case 'layer_style': {
                 const layer = state.layers.find((l) => l.id === targetLayerId);
-                if (layer && stateData.styleName !== undefined) {
-                    layer.styleName = stateData.styleName;
+                if (layer) {
+                    if (stateData.styleName !== undefined) layer.styleName = stateData.styleName;
+                    if (stateData.style && typeof stateData.style === 'object') {
+                        layer.style = App.utils.deepCopy(stateData.style);
+                    }
                     App.layers.syncActiveLayerControls();
                     needsRepopulate = true;
                 }

@@ -1,6 +1,137 @@
 (function (App) {
     'use strict';
 
+    const closeTimers = new WeakMap();
+    let toastTimerId = null;
+
+    function prefersReducedMotion() {
+        return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function syncSlidingPill(container, activeSelector = '.active', instant = false) {
+        if (!container) return;
+        const pill = container.querySelector('.t-tabs-pill');
+        const activeBtn = container.querySelector(activeSelector);
+        if (!pill || !activeBtn) return;
+        const left = activeBtn.offsetLeft;
+        const width = activeBtn.offsetWidth;
+        if (width <= 0) return;
+        if (instant || prefersReducedMotion()) {
+            pill.style.transition = 'none';
+            pill.style.width = `${width}px`;
+            pill.style.transform = `translateX(${left}px)`;
+            void pill.offsetWidth;
+            pill.style.transition = '';
+        } else {
+            pill.style.width = `${width}px`;
+            pill.style.transform = `translateX(${left}px)`;
+        }
+    }
+
+    function clearPendingClose(el) {
+        if (!el) return;
+        const id = closeTimers.get(el);
+        if (id) {
+            clearTimeout(id);
+            closeTimers.delete(el);
+        }
+    }
+
+    function openModal(modalEl, overlayEl, displayMode = 'block') {
+        if (!modalEl) return;
+        clearPendingClose(modalEl);
+        clearPendingClose(overlayEl);
+        if (overlayEl) {
+            overlayEl.classList.remove('is-closing');
+            overlayEl.style.display = 'block';
+        }
+        modalEl.classList.remove('is-closing');
+        modalEl.style.display = displayMode;
+        void modalEl.offsetWidth;
+        if (overlayEl) overlayEl.classList.add('is-open');
+        modalEl.classList.add('is-open');
+    }
+
+    function closeModal(modalEl, overlayEl) {
+        if (!modalEl) return;
+        clearPendingClose(modalEl);
+        clearPendingClose(overlayEl);
+        const wasVisible = modalEl.style.display !== 'none' && modalEl.style.display !== '';
+        modalEl.classList.remove('is-open');
+        if (overlayEl) overlayEl.classList.remove('is-open');
+        if (!wasVisible || prefersReducedMotion()) {
+            modalEl.classList.remove('is-closing');
+            modalEl.style.display = 'none';
+            if (overlayEl) {
+                overlayEl.classList.remove('is-closing');
+                overlayEl.style.display = 'none';
+            }
+            return;
+        }
+        modalEl.classList.add('is-closing');
+        if (overlayEl) overlayEl.classList.add('is-closing');
+        const id = setTimeout(() => {
+            modalEl.classList.remove('is-closing');
+            modalEl.style.display = 'none';
+            if (overlayEl) {
+                overlayEl.classList.remove('is-closing');
+                overlayEl.style.display = 'none';
+            }
+            closeTimers.delete(modalEl);
+        }, 160);
+        closeTimers.set(modalEl, id);
+    }
+
+    function isModalOpen(modalEl) {
+        return Boolean(modalEl && modalEl.classList.contains('is-open'));
+    }
+
+    function setPopoverOpen(el, open, displayMode = 'flex') {
+        if (!el) return;
+        clearPendingClose(el);
+        if (open) {
+            el.classList.remove('is-closing');
+            if (el.style.display !== displayMode) {
+                el.style.display = displayMode;
+                void el.offsetWidth;
+            }
+            el.classList.add('is-open');
+        } else {
+            const wasOpen = el.classList.contains('is-open') || (el.style.display !== 'none' && el.style.display !== '');
+            el.classList.remove('is-open');
+            if (!wasOpen || prefersReducedMotion()) {
+                el.classList.remove('is-closing');
+                el.style.display = 'none';
+                return;
+            }
+            el.classList.add('is-closing');
+            const id = setTimeout(() => {
+                el.classList.remove('is-closing');
+                el.style.display = 'none';
+                closeTimers.delete(el);
+            }, 160);
+            closeTimers.set(el, id);
+        }
+    }
+
+    function showToast(message, tone = 'default', durationMs = 2100) {
+        const el = App.dom?.studioToast;
+        if (!el || !message) return;
+        if (toastTimerId) {
+            clearTimeout(toastTimerId);
+            toastTimerId = null;
+        }
+        el.textContent = message;
+        el.classList.remove('tone-success', 'tone-amber');
+        if (tone === 'success') el.classList.add('tone-success');
+        else if (tone === 'amber') el.classList.add('tone-amber');
+        el.classList.add('is-open');
+        toastTimerId = setTimeout(() => {
+            el.classList.remove('is-open');
+            toastTimerId = null;
+        }, durationMs);
+    }
+
     function setControlsDisabled(globallyDisabled) {
         const state = App.state;
         const d = App.dom;
@@ -59,8 +190,13 @@
         App.layers.updateMoveLayerButtons(globallyDisabled);
 
         d.styleEditorDiv.querySelectorAll('input, select, button').forEach((el) => {
-            el.disabled = globallyDisabled;
+            el.disabled = globallyDisabled || state.isAnimating;
         });
+        if (d.timelinePanel) {
+            d.timelinePanel.querySelectorAll('input, select, button').forEach((el) => {
+                el.disabled = globallyDisabled || state.isAnimating;
+            });
+        }
         if (globallyDisabled || state.isAnimating) {
             d.deleteStyleBtn.disabled = true;
             d.resetStyleBtn.disabled = true;
@@ -79,10 +215,6 @@
         if (d.exportTransparentBtn) d.exportTransparentBtn.disabled = globallyDisabled || state.isAnimating || isNoAlphaFormat;
         if (d.exportFormatSelect) d.exportFormatSelect.disabled = globallyDisabled || state.isAnimating;
         if (d.exportScopeSelect) d.exportScopeSelect.disabled = globallyDisabled || state.isAnimating;
-        d.fidelityInput.disabled = globallyDisabled || state.isAnimating;
-        d.fidelityNumberInput.disabled = globallyDisabled || state.isAnimating;
-        d.pathRandomInput.disabled = globallyDisabled || state.isAnimating;
-        d.pathRandomNumberInput.disabled = globallyDisabled || state.isAnimating;
         d.fpsInput.disabled = globallyDisabled || state.isAnimating;
         d.fpsNumberInput.disabled = globallyDisabled || state.isAnimating;
         d.loopFramesInput.disabled = globallyDisabled || state.isAnimating;
@@ -90,22 +222,9 @@
         d.boilSeedInput.disabled = globallyDisabled || state.isAnimating;
         d.reseedBoilBtn.disabled = globallyDisabled || state.isAnimating;
         const fxLocked = globallyDisabled || state.isAnimating;
-        if (d.fxRunnerEnabledInput) d.fxRunnerEnabledInput.disabled = fxLocked;
-        if (d.fxRunnerDirectionSelect) d.fxRunnerDirectionSelect.disabled = fxLocked;
-        if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.disabled = fxLocked;
-        if (d.fxRunnerLoopInput) d.fxRunnerLoopInput.disabled = fxLocked;
-        if (d.fxRunnerStartPosInput) d.fxRunnerStartPosInput.disabled = fxLocked;
-        if (d.fxRunnerStartPosNumberInput) d.fxRunnerStartPosNumberInput.disabled = fxLocked;
-        if (d.fxRunnerLengthInput) d.fxRunnerLengthInput.disabled = fxLocked;
-        if (d.fxRunnerLengthNumberInput) d.fxRunnerLengthNumberInput.disabled = fxLocked;
-        if (d.fxRunnerSpeedInput) d.fxRunnerSpeedInput.disabled = fxLocked;
-        if (d.fxRunnerSpeedNumberInput) d.fxRunnerSpeedNumberInput.disabled = fxLocked;
-        if (d.fxRunnerSpaceInput) d.fxRunnerSpaceInput.disabled = fxLocked || !state.fxRunner.loop;
-        if (d.fxRunnerSpaceNumberInput) d.fxRunnerSpaceNumberInput.disabled = fxLocked || !state.fxRunner.loop;
-        if (d.fxRunnerRandomInput) d.fxRunnerRandomInput.disabled = fxLocked;
-        if (d.fxRunnerRandomNumberInput) d.fxRunnerRandomNumberInput.disabled = fxLocked;
-        if (d.fxRunnerStaggerInput) d.fxRunnerStaggerInput.disabled = fxLocked;
-        if (d.fxRunnerStaggerNumberInput) d.fxRunnerStaggerNumberInput.disabled = fxLocked;
+        const activeFxLoop = Boolean(App.styleEditor?.getActiveLayerStyle?.()?.fxRunner?.loop);
+        if (d.fxRunnerSpaceInput) d.fxRunnerSpaceInput.disabled = fxLocked || !activeFxLoop;
+        if (d.fxRunnerSpaceNumberInput) d.fxRunnerSpaceNumberInput.disabled = fxLocked || !activeFxLoop;
 
         d.viewModeDrawingBtn.disabled = globallyDisabled || state.isAnimating;
         d.viewModePreviewBtn.disabled = globallyDisabled || state.isAnimating;
@@ -130,15 +249,10 @@
         const d = App.dom;
         const state = App.state;
 
-        // Style Editor
+        // Layer Style & Preset Template Controls
         d.styleSelect.addEventListener('change', (e) => {
             const idx = parseInt(e.target.value, 10);
-            App.styleEditor.displayStyleForEditing(idx);
-            const selectedStyle = App.sketchStyles[idx];
-            if (selectedStyle) {
-                App.layers.setActiveLayerStyle(selectedStyle.name, true);
-            }
-            App.animation.refreshStylePreviewIfActive();
+            App.styleEditor.applyPresetToActiveLayer(idx, true);
         });
         App.styleEditor.bindStyleParamControls();
         d.addNewStyleBtn.addEventListener('click', App.styleEditor.addNewStyle);
@@ -186,19 +300,21 @@
         // Help Modal (Guide, Shortcuts, Styles & FX, Tips)
         function showHelpModal(tabName = null) {
             if (!d.helpModal || !d.helpOverlay) return;
-            d.helpOverlay.style.display = 'block';
-            d.helpModal.style.display = 'flex';
-            if (tabName) setHelpTab(tabName);
+            openModal(d.helpModal, d.helpOverlay, 'flex');
+            if (tabName) {
+                setHelpTab(tabName, true);
+            } else {
+                syncSlidingPill(d.helpTabsContainer, '.help-tab.active', true);
+            }
         }
         function hideHelpModal() {
             if (!d.helpModal || !d.helpOverlay) return;
-            d.helpOverlay.style.display = 'none';
-            d.helpModal.style.display = 'none';
+            closeModal(d.helpModal, d.helpOverlay);
             if (document.activeElement && typeof document.activeElement.blur === 'function') {
                 document.activeElement.blur();
             }
         }
-        function setHelpTab(tabName) {
+        function setHelpTab(tabName, instant = false) {
             if (!d.helpModal) return;
             d.helpModal.querySelectorAll('.help-tab').forEach((btn) => {
                 const isMatch = btn.dataset.helpTab === tabName;
@@ -208,6 +324,7 @@
             d.helpModal.querySelectorAll('.help-panel').forEach((panel) => {
                 panel.classList.toggle('active', panel.dataset.helpPanel === tabName);
             });
+            syncSlidingPill(d.helpTabsContainer, '.help-tab.active', instant);
         }
         if (d.helpBtn) {
             d.helpBtn.addEventListener('click', () => showHelpModal());
@@ -356,23 +473,10 @@
             });
         }
 
-        App.styleEditor.bindGlobalRangeNumber(d.fidelityInput, d.fidelityNumberInput, (v) => {
-            if (v === state.currentFidelity) return;
-            state.currentFidelity = v;
-            App.styleEditor.updateParamResetButtons();
-            App.animation.refreshStylePreviewIfActive();
-            App.persistence.scheduleAutosave();
-        });
-        App.styleEditor.bindGlobalRangeNumber(d.pathRandomInput, d.pathRandomNumberInput, (v) => {
-            if (v === state.currentPathRandomness) return;
-            state.currentPathRandomness = v;
-            App.styleEditor.updateParamResetButtons();
-            App.animation.refreshStylePreviewIfActive();
-            App.persistence.scheduleAutosave();
-        });
         App.styleEditor.bindGlobalRangeNumber(d.fpsInput, d.fpsNumberInput, (v) => {
             if (v === state.currentAnimationFPS) return;
             state.currentAnimationFPS = v;
+            App.styleEditor.updateTimelineSummary();
             App.styleEditor.updateParamResetButtons();
             if (state.isAnimating) {
                 clearInterval(state.animationIntervalId);
@@ -387,6 +491,7 @@
             const nextLoop = Math.max(1, Math.round(v));
             if (nextLoop === state.loopFrames) return;
             state.loopFrames = nextLoop;
+            App.styleEditor.updateTimelineSummary();
             App.styleEditor.updateParamResetButtons();
             if (state.isStylePreviewMode) {
                 App.animation.updatePreviewFrameLabel();
@@ -413,59 +518,9 @@
             App.styleEditor.updateParamResetButtons();
             App.animation.refreshStylePreviewIfActive();
             App.persistence.scheduleAutosave();
+            showToast(`Boil seed #${state.boilSeed}`);
         });
-
-        // Global FX Runner Sub-group (excluded from style presets)
-        const onFxRunnerChanged = () => {
-            App.styleEditor.syncFxRunnerUI();
-            App.animation.refreshStylePreviewIfActive();
-            App.persistence.scheduleAutosave();
-        };
-        if (d.fxRunnerEnabledInput) {
-            d.fxRunnerEnabledInput.addEventListener('change', (e) => {
-                if (state.isAnimating) return;
-                state.fxRunner.enabled = e.target.checked;
-                onFxRunnerChanged();
-            });
-        }
-        if (d.fxRunnerDirectionSelect) {
-            d.fxRunnerDirectionSelect.addEventListener('change', (e) => {
-                if (state.isAnimating) return;
-                state.fxRunner.direction = e.target.value;
-                onFxRunnerChanged();
-            });
-        }
-        if (d.fxRunnerOffModeSelect) {
-            d.fxRunnerOffModeSelect.addEventListener('change', (e) => {
-                if (state.isAnimating) return;
-                state.fxRunner.offMode = e.target.value;
-                onFxRunnerChanged();
-            });
-        }
-        if (d.fxRunnerLoopInput) {
-            d.fxRunnerLoopInput.addEventListener('change', (e) => {
-                if (state.isAnimating) return;
-                state.fxRunner.loop = e.target.checked;
-                onFxRunnerChanged();
-            });
-        }
-        const bindFxRange = (rangeEl, numEl, key) => {
-            if (!rangeEl || !numEl) return;
-            App.styleEditor.bindGlobalRangeNumber(rangeEl, numEl, (v) => {
-                if (v === state.fxRunner[key]) return;
-                state.fxRunner[key] = v;
-                App.styleEditor.updateParamResetButtons();
-                App.animation.refreshStylePreviewIfActive();
-                App.persistence.scheduleAutosave();
-            });
-        };
-        bindFxRange(d.fxRunnerStartPosInput, d.fxRunnerStartPosNumberInput, 'startPos');
-        bindFxRange(d.fxRunnerLengthInput, d.fxRunnerLengthNumberInput, 'fxLength');
-        bindFxRange(d.fxRunnerSpeedInput, d.fxRunnerSpeedNumberInput, 'speed');
-        bindFxRange(d.fxRunnerSpaceInput, d.fxRunnerSpaceNumberInput, 'loopSpace');
-        bindFxRange(d.fxRunnerRandomInput, d.fxRunnerRandomNumberInput, 'randomize');
-        bindFxRange(d.fxRunnerStaggerInput, d.fxRunnerStaggerNumberInput, 'stagger');
-        App.styleEditor.syncFxRunnerUI();
+        App.styleEditor.updateTimelineSummary();
 
         window.addEventListener('beforeunload', App.persistence.flushAutosave);
 
@@ -494,10 +549,25 @@
             }
             return false;
         }
-        // Release focus from selects after picking a value so global shortcuts stay active
+        // Release focus from selects after picking a value so global shortcuts stay active;
+        // also arm spring toggle switches only after the first user interaction (transitions.dev 27-toggle)
         document.addEventListener('change', (e) => {
             if (e.target && e.target.tagName === 'SELECT') {
                 e.target.blur();
+            }
+            const toggleWrap = e.target?.closest?.('.toggle-switch');
+            if (toggleWrap) {
+                toggleWrap.classList.add('is-init');
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            syncSlidingPill(d.viewModeSegmentedControl, '.seg-btn.active', true);
+            if (isModalOpen(d.helpModal)) {
+                syncSlidingPill(d.helpTabsContainer, '.help-tab.active', true);
+            }
+            if (state.paletteOpen) {
+                syncSlidingPill(d.paletteTabsContainer, '.pal-tab.active', true);
             }
         });
 
@@ -506,7 +576,7 @@
             const tag = activeEl?.tagName;
             const isRangeFocused = tag === 'INPUT' && activeEl.type === 'range';
 
-            if (d.helpModal && d.helpModal.style.display === 'flex') {
+            if (isModalOpen(d.helpModal)) {
                 if (e.key === 'Escape' || (e.key === '?' && !isTextInputFocused())) {
                     e.preventDefault();
                     hideHelpModal();
@@ -518,7 +588,7 @@
                 App.drawing.toggleColorPalette(false);
                 return;
             }
-            if (d.confirmModal.style.display === 'block') {
+            if (isModalOpen(d.confirmModal)) {
                 if (e.key === 'Escape') {
                     e.preventDefault();
                     App.persistence.hideConfirmDialog();
@@ -528,7 +598,7 @@
                 }
                 return;
             }
-            if (d.newCanvasModal.style.display === 'block') {
+            if (isModalOpen(d.newCanvasModal)) {
                 if (e.key === 'Escape') {
                     e.preventDefault();
                     App.persistence.hideNewCanvasModal();
@@ -546,7 +616,7 @@
                 }
                 return;
             }
-            if (d.styleNameModal.style.display === 'block') return;
+            if (isModalOpen(d.styleNameModal)) return;
             if (isTextInputFocused()) return;
             if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
@@ -686,9 +756,18 @@
         App.layers.populateLayerList();
         setControlsDisabled(false);
         App.drawing.switchTool('brush');
+        syncSlidingPill(d.viewModeSegmentedControl, '.seg-btn.active', true);
     }
 
-    App.ui = { setControlsDisabled };
+    App.ui = {
+        setControlsDisabled,
+        syncSlidingPill,
+        openModal,
+        closeModal,
+        isModalOpen,
+        setPopoverOpen,
+        showToast
+    };
     App.initializeApp = initializeApp;
 
     initializeApp();

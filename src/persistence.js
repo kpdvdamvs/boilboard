@@ -31,7 +31,6 @@
             animationFPS: state.currentAnimationFPS,
             loopFrames: state.loopFrames,
             boilSeed: state.boilSeed,
-            fxRunner: App.utils.deepCopy(state.fxRunner),
             exportTransparentBg: state.exportTransparentBg,
             exportFormat: state.exportFormat,
             exportScope: state.exportScope
@@ -80,15 +79,11 @@
         if (typeof loadedState.animationFPS === 'number') state.currentAnimationFPS = loadedState.animationFPS;
         if (typeof loadedState.loopFrames === 'number') state.loopFrames = Math.max(1, Math.min(30, loadedState.loopFrames));
         if (typeof loadedState.boilSeed === 'number') state.boilSeed = Math.max(1, Math.min(99999, Math.round(loadedState.boilSeed)));
-        const fxDefaults = App.styleEditor?.FX_RUNNER_DEFAULTS || {
-            enabled: false, direction: 'start-end', offMode: 'hide',
-            startPos: 20, fxLength: 65, speed: 100, loop: true, loopSpace: 35, randomize: 0, stagger: 0
+        const legacyGlobal = {
+            fidelity: typeof loadedState.fidelity === 'number' ? loadedState.fidelity : undefined,
+            pathRandomness: typeof loadedState.pathRandomness === 'number' ? loadedState.pathRandomness : undefined,
+            fxRunner: (loadedState.fxRunner && typeof loadedState.fxRunner === 'object') ? loadedState.fxRunner : undefined
         };
-        if (loadedState.fxRunner && typeof loadedState.fxRunner === 'object') {
-            state.fxRunner = { ...fxDefaults, ...loadedState.fxRunner };
-        } else {
-            state.fxRunner = { ...fxDefaults };
-        }
         if (typeof loadedState.exportTransparentBg === 'boolean') state.exportTransparentBg = loadedState.exportTransparentBg;
         if (typeof loadedState.exportFormat === 'string') state.exportFormat = loadedState.exportFormat;
         if (typeof loadedState.exportScope === 'string') state.exportScope = loadedState.exportScope;
@@ -99,16 +94,12 @@
         if (d.exportFormatSelect) d.exportFormatSelect.value = state.exportFormat || 'frames';
         if (d.exportScopeSelect) d.exportScopeSelect.value = state.exportScope || 'visible';
 
-        d.fidelityInput.value = state.currentFidelity;
-        d.fidelityNumberInput.value = state.currentFidelity;
-        d.pathRandomInput.value = state.currentPathRandomness;
-        d.pathRandomNumberInput.value = state.currentPathRandomness;
         d.fpsInput.value = state.currentAnimationFPS;
         d.fpsNumberInput.value = state.currentAnimationFPS;
         d.loopFramesInput.value = state.loopFrames;
         d.loopFramesNumberInput.value = state.loopFrames;
         d.boilSeedInput.value = state.boilSeed;
-        if (App.styleEditor?.syncFxRunnerUI) App.styleEditor.syncFxRunnerUI();
+        if (App.styleEditor?.updateTimelineSummary) App.styleEditor.updateTimelineSummary();
 
         App.styleEditor.populateStyleSelector();
         let styleIndexToShow = 0;
@@ -121,7 +112,7 @@
         }
         d.styleSelect.value = styleIndexToShow;
         const fallbackStyleName = App.sketchStyles[styleIndexToShow]?.name || App.sketchStyles[0]?.name || 'Ink Pen';
-        App.layers.normalizeLayers(fallbackStyleName);
+        App.layers.normalizeLayers(fallbackStyleName, legacyGlobal);
         App.layers.syncActiveLayerControls();
 
         state.layerHistory = [];
@@ -185,13 +176,21 @@
         const { confirmModalMessage, confirmOverlay, confirmModal } = App.dom;
         confirmModalMessage.textContent = message;
         App.state.pendingConfirmAction = onConfirm;
-        confirmOverlay.style.display = 'block';
-        confirmModal.style.display = 'block';
+        if (App.ui?.openModal) {
+            App.ui.openModal(confirmModal, confirmOverlay, 'block');
+        } else {
+            confirmOverlay.style.display = 'block';
+            confirmModal.style.display = 'block';
+        }
     }
 
     function hideConfirmDialog() {
-        App.dom.confirmOverlay.style.display = 'none';
-        App.dom.confirmModal.style.display = 'none';
+        if (App.ui?.closeModal) {
+            App.ui.closeModal(App.dom.confirmModal, App.dom.confirmOverlay);
+        } else {
+            App.dom.confirmOverlay.style.display = 'none';
+            App.dom.confirmModal.style.display = 'none';
+        }
         App.state.pendingConfirmAction = null;
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
@@ -203,8 +202,12 @@
             modalOverlay, newCanvasModal, presetResolutionSelect,
             customWidthInput, customHeightInput, drawingNameInput
         } = App.dom;
-        modalOverlay.style.display = 'block';
-        newCanvasModal.style.display = 'block';
+        if (App.ui?.openModal) {
+            App.ui.openModal(newCanvasModal, modalOverlay, 'block');
+        } else {
+            modalOverlay.style.display = 'block';
+            newCanvasModal.style.display = 'block';
+        }
 
         const presetRadio = document.querySelector('input[name="resolutionType"][value="preset"]');
         if (presetRadio) presetRadio.checked = true;
@@ -220,8 +223,12 @@
     }
 
     function hideNewCanvasModal() {
-        App.dom.modalOverlay.style.display = 'none';
-        App.dom.newCanvasModal.style.display = 'none';
+        if (App.ui?.closeModal) {
+            App.ui.closeModal(App.dom.newCanvasModal, App.dom.modalOverlay);
+        } else {
+            App.dom.modalOverlay.style.display = 'none';
+            App.dom.newCanvasModal.style.display = 'none';
+        }
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
         }
@@ -303,6 +310,7 @@
             link.click();
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
+            App.ui?.showToast?.(`Saved ${state.currentDrawingName}${App.constants.SAVE_FILE_EXTENSION}`, 'success');
         } catch (error) {
             console.error('Error preparing drawing state for saving:', error);
             alert(`Failed to prepare drawing state for saving. Error: ${error.message}`);
@@ -328,6 +336,7 @@
                 const fallbackName = `Loaded_${file.name.replace(App.constants.SAVE_FILE_EXTENSION, '')}`;
                 applyProjectSnapshot(loadedState, fallbackName);
                 saveDraftNow();
+                App.ui?.showToast?.(`Loaded "${App.state.currentDrawingName}"`, 'success');
             } catch (error) {
                 console.error('Error loading drawing state from file:', error);
                 alert(`Failed to load drawing state from file "${file.name}". Error: ${error.message}`);
