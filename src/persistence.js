@@ -81,7 +81,7 @@
         if (typeof loadedState.loopFrames === 'number') state.loopFrames = Math.max(1, Math.min(30, loadedState.loopFrames));
         if (typeof loadedState.boilSeed === 'number') state.boilSeed = Math.max(1, Math.min(99999, Math.round(loadedState.boilSeed)));
         const fxDefaults = App.styleEditor?.FX_RUNNER_DEFAULTS || {
-            enabled: false, direction: 'start-end', offMode: 'plain',
+            enabled: false, direction: 'start-end', offMode: 'hide',
             startPos: 20, fxLength: 65, speed: 100, loop: true, loopSpace: 35, randomize: 0, stagger: 0
         };
         if (loadedState.fxRunner && typeof loadedState.fxRunner === 'object') {

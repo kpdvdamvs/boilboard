@@ -1,71 +1,74 @@
 # Boilboard — Sketch Animation Studio
 
-A **100% offline, zero-build** client-side sketch animation studio for hand-drawn **line-boil** art, stylized media FX, vector path editing, traveling path FX, and multi-format animation export.
+A **100% offline, zero-build** client-side sketch animation studio for hand-drawn **line-boil** art, stylized media FX, reference image tracing, kinetic hand-lettering, vector path editing, traveling path FX, and multi-format animation export.
 
 Open `index.html` directly in any modern browser—no build tools, servers, or external dependencies required.
 
 <p align="center">
-  <img src="docs/media/05-animated-demo.gif" alt="Boilboard live studio animation demo" width="900">
+  <img src="docs/media/06-hero-studio-animated.gif" alt="Boilboard live studio animating hand-lettered BOIL! typography with FX Runner" width="900">
 </p>
 
 ---
 
-## Workflow Showcase
+## 9 Built-in Style Presets
 
-### 1. Draw Shapes Across Layers
-Sketch freehand or hold `Shift` for straight lines with stylus pressure support, floating Brush/Eraser size pills, a 12-color quick rail + 72-color palette flyout (`Studio`, `Neon`, `Pastel`, `Ink`, plus pinned swatches), and drag-to-reorder layers with inline opacity drawers.
-
-![Drawing clean shapes across multiple layers](docs/media/01-drawing-shapes.png)
-
----
-
-### 2. Apply Stylized FX & Live Style Preview
-Assign independent presets per layer (such as **Watercolor**, **Neon Glow**, and **Ink Pen**) and switch to **Style Preview** to inspect deterministic boiling frames (`Frame 1 / N`) without starting playback.
-
-![Applying multi-layer Watercolor, Neon Glow, and Ink Pen FX in Style Preview](docs/media/02-apply-fx-preview.png)
-
----
-
-### 3. Switch Presets, Customize Parameters & Enable FX Runner
-Swap presets on the fly (e.g., **VHS Glitch**), fine-tune any slider with per-parameter `↺` reset buttons, randomize or save custom preset defaults, and toggle **FX Runner** inside **Motion & Path** to animate style FX traveling node-by-node along each stroke (`Start → End`, `End → Start`, `Ping-Pong ⇄`, `Center → Out`, `Plain / Fade / Hide` off-styles, loop spacing, stroke stagger, and per-redraw randomization of `Start pos %`, `FX length %`, and `Speed %`).
-
-![Switching to VHS Glitch, customizing parameters, and enabling FX Runner](docs/media/03-change-preset-settings.png)
-
----
-
-### 4. Customize Geometry in the Path Editor
-Press `P` to open the **Path Editor**: unselected paths dim automatically and light up on hover. Drag individual nodes, insert or remove points, resample path density, connect paths, or transform the selected path with the bounding box (proportional/free resize, `Shift`-snapped rotation, Flip H/V, Rotate 90°, and Duplicate `Ctrl+D`).
-
-![Path Editor bounding box transform handles and dimmed unselected paths](docs/media/04-path-editor-customize.png)
-
----
-
-### 5. Animate & Export
-Hit `Enter` (or **Start Animation**) to preview the seamless loop, then export directly from your browser—with optional transparent background (`Alpha`) and layer scope selection (`Visible Layers`, `Selected Layer`, `Split by Layer`, or `All (+Hidden)`).
+Every layer can run its own preset independently—or customize any slider, randomize with the dice button, and save custom default snapshots.
 
 <p align="center">
-  <img src="docs/media/06-boil-output.gif" alt="Exported multi-layer boil and FX Runner loop" width="420">
+  <img src="docs/media/05-preset-gallery.png" alt="Comparison grid of all 9 built-in Boilboard presets" width="880">
 </p>
 
 ---
 
-## Features
+## Creative Workflow Showcase
 
-- **9 Built-in Style Presets + Custom Presets**
-  - *Ink Pen*, *Chisel Marker*, *Charcoal*, *Watercolor*, *Stipple*, *Scratchy Etch*, *Neon Glow*, *VHS Glitch*, and *Wild Splatter*
-  - Create, rename, randomize (dice button), save custom default snapshots, and reset per-parameter or full presets.
-- **Stylized Media & Texture FX**
-  - Smooth curve joins, End taper, Chisel nib, Paper grain, Line breakup, Ink splatter, Neon glow, Chromatic RGB split, Watercolor glaze, Stipple dotwork, and tapered Pointy line caps.
-- **FX Runner (Global Motion & Path Group)**
-  - Runs style FX dynamically along path nodes across frames (excluded from style presets; saved per project).
-- **Path Editor (`P`)**
-  - Node editing (`Move`, `+ Node`, `− Node`, `Connect`), arc-length `Density` resampling, on-canvas resize & rotate gizmo, Flip H/V, Rotate 90°, Duplicate (`Ctrl+D`), and automatic dimming of unselected paths.
-- **Layers & Reference Tracing**
-  - Per-layer styles, drag-handle reordering, inline opacity drawer, duplicate/rename/delete, and a non-exported Reference Image tracing overlay with 8-handle transform controls, rotation, flip, and B&W mode.
-- **7 Offline Export Formats**
-  - **PNG Frames** (`.zip`), **WebM** (alpha supported), **MP4** (H.264), **GIF** (1-bit transparency supported), **APNG**, **Animated SVG**, and **Sprite Sheet** (`.png`).
-- **Portable Projects & Autosave**
-  - Automatic local draft persistence plus `.drawapp` JSON save/load files.
+### 1. Load a Reference Image & Trace
+Import any local reference image onto the canvas with adjustable opacity, 8-handle on-canvas transform/rotation, flip, and B&W mode (never included in exports). Trace crisp ink strokes across separate layers right on top.
+
+![Tracing a ramen bowl illustration over a semi-transparent reference image](docs/media/01-ref-trace.png)
+
+---
+
+### 2. Turn Traced Lines into Hand-Painted Boiled Art
+Hide the reference overlay, assign **Watercolor**, **Ink Pen**, and **Charcoal** across your layers, and toggle **Style Preview** to inspect deterministic frames (`Frame 1 / N`)—or hit Play for a cozy hand-painted boiling loop.
+
+![Finished ramen illustration rendered with Watercolor, Ink Pen, and Charcoal presets](docs/media/02-art-painted-fx.png)
+
+---
+
+### 3. Hand-Drawn Typography, Customized FX & FX Runner
+Sketch bold kinetic lettering (**`BOIL!`**), layer **Neon Glow** and **Wild Splatter**, fine-tune individual FX sliders (`Taper`, `Glow`, `Chromatic`, `Splatter` — tracked by blue `↺` reset icons), and enable **FX Runner** inside **Motion & Path** (`Off style: Hide` by default) to animate glowing streaks racing along each stroke with per-redraw randomization of `Start pos %`, `FX length %`, and `Speed %`.
+
+![Hand-lettered BOIL! typography with customized Neon Glow, Wild Splatter, and FX Runner](docs/media/03-kinetic-text-fx.png)
+
+---
+
+### 4. Customize Vector Art with the Path Editor
+Press `P` to enter the **Path Editor**. Unselected paths and background layers dim automatically and light up on hover. Edit individual nodes, adjust node `Density`, connect paths, or resize, stretch, rotate (`Shift` snaps `15°`), flip, and duplicate (`Ctrl+D`) whole paths directly on canvas.
+
+![Synthwave Sunset and Mountain Waves in Path Editor with active bounding box handles](docs/media/04-path-editor-art.png)
+
+---
+
+### 5. Live Animated Exports (Cozy Art → Electric FX)
+Export seamless loops offline in **7 formats** (**PNG Frames**, **WebM**, **MP4**, **GIF**, **APNG**, **Animated SVG**, and **Sprite Sheet**) with optional transparent background (`Alpha`) and layer scope control (`Visible Layers`, `Selected Layer`, `Split by Layer`, or `All (+Hidden)`).
+
+<p align="center">
+  <img src="docs/media/07-ramen-art-animated.gif" alt="Hand-painted watercolor and charcoal ramen bowl boil loop" width="400">
+  &nbsp;&nbsp;
+  <img src="docs/media/08-synthwave-fx-animated.gif" alt="Retro synthwave horizon animated with Neon Glow and FX Runner" width="400">
+</p>
+
+---
+
+## Feature Summary
+
+- **Drawing & Color Tools** — Smooth freehand brush with stylus pressure (`Pen`), `Shift` straight-line drawing, Eraser, Eyedropper (`I`), Hand pan (`H`), floating Brush/Eraser size pills, 12-color quick rail + 72-color palette flyout (`Studio`, `Neon`, `Pastel`, `Ink`, plus custom pinned swatches).
+- **Stylized Media & Texture FX** — Smooth curve joins, End taper, Chisel nib, Paper grain, Line breakup, Ink splatter, Neon glow, Chromatic RGB split, Watercolor glaze, Stipple dotwork, and tapered Pointy line caps.
+- **FX Runner (Global Motion & Path Group)** — Animates style FX traveling along path nodes (`Start → End`, `End → Start`, `Ping-Pong ⇄`, `Center → Out`), `Hide / Plain / Fade` off-styles, loop spacing, stroke stagger, and per-redraw randomization scoped strictly to `Start pos %`, `FX length %`, and `Speed %` (excluded from presets; saved per project).
+- **Path Editor (`P`)** — Node move/add/delete/connect, arc-length `Density` slider & halving/doubling, on-canvas 8-handle resize + rotation gizmo, Flip H/V, Rotate 90°, Duplicate (`Ctrl+D`), and hover-reveal dimming.
+- **Layers & Reference Tracing** — Per-layer styles, drag-to-reorder handles, inline expandable opacity sliders, duplicate/rename/delete, and a non-exported Reference Image tracing overlay with transform handles.
+- **Offline Persistence & Export** — Automatic local draft autosave, portable `.drawapp` project files, and 7 client-side export formats.
 
 ---
 

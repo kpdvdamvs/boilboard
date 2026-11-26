@@ -188,7 +188,7 @@
         fxRunner: {
             enabled: false,
             direction: 'start-end',
-            offMode: 'plain',
+            offMode: 'hide',
             startPos: 20,
             fxLength: 65,
             speed: 100,

@@ -61,7 +61,7 @@
         fxRunner: {
             enabled: false,
             direction: 'start-end',
-            offMode: 'plain',
+            offMode: 'hide',
             startPos: 20,
             fxLength: 65,
             speed: 100,
@@ -323,7 +323,7 @@
         if (d.fxRunnerCard) d.fxRunnerCard.classList.toggle('is-enabled', enabled);
         if (d.fxRunnerOptions) d.fxRunnerOptions.style.display = enabled ? 'flex' : 'none';
         if (d.fxRunnerDirectionSelect) d.fxRunnerDirectionSelect.value = fx.direction || 'start-end';
-        if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.value = fx.offMode || 'plain';
+        if (d.fxRunnerOffModeSelect) d.fxRunnerOffModeSelect.value = fx.offMode || 'hide';
         if (d.fxRunnerStartPosInput) d.fxRunnerStartPosInput.value = fx.startPos;
         if (d.fxRunnerStartPosNumberInput) d.fxRunnerStartPosNumberInput.value = fx.startPos;
         if (d.fxRunnerLengthInput) d.fxRunnerLengthInput.value = fx.fxLength;

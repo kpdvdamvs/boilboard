@@ -1246,7 +1246,7 @@
         const uSeg = computeSegmentNormalizedPositions(sampledPoints);
         if (uSeg.length === 0) return;
 
-        const offMode = fxCfg.offMode || 'plain';
+        const offMode = fxCfg.offMode || 'hide';
         const offAlpha = offMode === 'hide' ? 0 : (offMode === 'fade' ? 0.3 : 1.0);
         const randAmt = Math.max(0, fxCfg.randomize ?? 0);
 
