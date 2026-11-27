@@ -109,7 +109,9 @@
                 btn.addEventListener('click', () => {
                     if (state.isAnimating) return;
                     setInkColor(hex, true);
-                    if (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor') {
+                    if (state.currentTool === 'pathEditor' && state.pathEditor?.mode !== 'connect' && state.pathEditor?.selectedStrokeIdx >= 0) {
+                        App.pathEditor?.setSelectedPathColor?.(hex, true);
+                    } else if (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor' && state.currentTool !== 'shape') {
                         switchTool('brush');
                     }
                 });
@@ -131,7 +133,9 @@
                 btn.addEventListener('click', () => {
                     if (state.isAnimating) return;
                     setInkColor(hex, true);
-                    if (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor') {
+                    if (state.currentTool === 'pathEditor' && state.pathEditor?.mode !== 'connect' && state.pathEditor?.selectedStrokeIdx >= 0) {
+                        App.pathEditor?.setSelectedPathColor?.(hex, true);
+                    } else if (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor' && state.currentTool !== 'shape') {
                         switchTool('brush');
                     }
                 });
@@ -162,6 +166,9 @@
             d.colorPaletteBtn.setAttribute('aria-expanded', String(next));
         }
         if (next) {
+            if (state.shapeTool?.pickerOpen && App.shapes?.toggleShapePicker) {
+                App.shapes.toggleShapePicker(false);
+            }
             renderColorPalette();
             App.ui?.syncSlidingPill?.(d.paletteTabsContainer, '.pal-tab.active', true);
         }
@@ -220,7 +227,9 @@
             btn.addEventListener('click', () => {
                 if (App.state.isAnimating) return;
                 setInkColor(hex, false);
-                if (App.state.currentTool !== 'brush' && App.state.currentTool !== 'pathEditor') {
+                if (App.state.currentTool === 'pathEditor' && App.state.pathEditor?.mode !== 'connect' && App.state.pathEditor?.selectedStrokeIdx >= 0) {
+                    App.pathEditor?.setSelectedPathColor?.(hex, true);
+                } else if (App.state.currentTool !== 'brush' && App.state.currentTool !== 'pathEditor' && App.state.currentTool !== 'shape') {
                     switchTool('brush');
                 }
             });
@@ -241,6 +250,7 @@
         App.state.currentColor = hex;
         if (App.dom.colorPicker) App.dom.colorPicker.value = hex;
         App.utils.updateBrushPreviewDot();
+        App.shapes?.syncShapeDrawerUI?.();
         if (addToRecent) pushRecentColor(hex);
         else renderRecentColors();
         if (App.state.paletteOpen) renderColorPalette();
@@ -259,14 +269,19 @@
 
     function switchTool(tool) {
         const state = App.state;
-        const { toolBrushBtn, toolEraserBtn, toolPathEditorBtn, toolHandBtn, toolEyedropperBtn, brushSizeDrawer, eraserSizeDrawer, colorPicker } = App.dom;
+        const { toolBrushBtn, toolEraserBtn, toolPathEditorBtn, toolHandBtn, toolEyedropperBtn, toolShapeBtn, brushSizeDrawer, eraserSizeDrawer, shapeToolDrawer, colorPicker } = App.dom;
         if (state.isAnimating) return;
 
         const wasPathEditor = state.currentTool === 'pathEditor';
+        const wasShape = state.currentTool === 'shape';
         state.currentTool = tool;
         state.isDrawing = false;
         state.isErasing = false;
         state.straightLineOrigin = null;
+        if (wasShape && tool !== 'shape') {
+            App.shapes?.cancelShapeDrag?.();
+            if (state.shapeTool?.pickerOpen) App.shapes?.toggleShapePicker?.(false);
+        }
         if (state.reference?.isEditing && App.reference?.setEditMode) {
             App.reference.setEditMode(false);
         }
@@ -276,16 +291,20 @@
         const isPathEditor = tool === 'pathEditor';
         const isHand = tool === 'hand';
         const isEyedropper = tool === 'eyedropper';
+        const isShape = tool === 'shape';
         toolBrushBtn.classList.toggle('active', isBrush);
         toolEraserBtn.classList.toggle('active', isEraser);
         if (toolPathEditorBtn) toolPathEditorBtn.classList.toggle('active', isPathEditor);
         if (toolHandBtn) toolHandBtn.classList.toggle('active', isHand);
         if (toolEyedropperBtn) toolEyedropperBtn.classList.toggle('active', isEyedropper);
+        if (toolShapeBtn) toolShapeBtn.classList.toggle('active', isShape);
         if (brushSizeDrawer) brushSizeDrawer.classList.toggle('is-open', isBrush);
         if (eraserSizeDrawer) eraserSizeDrawer.classList.toggle('is-open', isEraser);
-        colorPicker.disabled = !(isBrush || isPathEditor);
+        if (shapeToolDrawer) shapeToolDrawer.classList.toggle('is-open', isShape);
+        colorPicker.disabled = !(isBrush || isPathEditor || isShape);
 
-        if (isEyedropper || isPathEditor) hideCustomCursor();
+        if (isEyedropper || isPathEditor || isShape) hideCustomCursor();
+        if (isShape) App.shapes?.syncShapeDrawerUI?.();
         if (App.pathEditor?.refresh) {
             App.pathEditor.refresh(!isPathEditor);
         }
@@ -397,6 +416,11 @@
             return;
         }
 
+        if (state.currentTool === 'shape') {
+            App.shapes?.startShapeDrag?.(pos, e);
+            return;
+        }
+
         if (state.currentTool === 'brush') {
             state.isDrawing = true;
             const point = pos.p < 0.999 ? { x: pos.x, y: pos.y, p: Number(pos.p.toFixed(3)) } : { x: pos.x, y: pos.y };
@@ -439,6 +463,13 @@
 
         if (state.currentTool === 'eyedropper' || state.currentTool === 'pathEditor' || state.reference?.isEditing) {
             hideCustomCursor();
+            return;
+        }
+        if (state.currentTool === 'shape') {
+            hideCustomCursor();
+            if (state.isDrawing && activeLayer && isTrackedPointer) {
+                App.shapes?.updateShapeDrag?.(pos, e);
+            }
             return;
         }
 
@@ -519,6 +550,13 @@
 
         const activeLayer = App.layers.getActiveLayer();
         if (!activeLayer || (!state.isDrawing && !state.isErasing)) {
+            state.isDrawing = false;
+            state.isErasing = false;
+            return;
+        }
+
+        if (state.isDrawing && state.currentTool === 'shape') {
+            App.shapes?.finishShapeDrag?.(e);
             state.isDrawing = false;
             state.isErasing = false;
             return;

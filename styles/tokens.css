@@ -123,6 +123,14 @@
     --toast-blur: var(--blur-subtle);
     --toast-scale: 0.97;
     --toast-ease: var(--ease-smooth-out);
+
+    --shake-distance: 6px;
+    --shake-overshoot: 4px;
+    --shake-dur-a: 80ms;
+    --shake-dur-b: 60ms;
+    --shake-ease: var(--ease-smooth-out);
+    --revert-hold: 3400ms;
+    --revert-dur: 280ms;
 }
 
 *, *::before, *::after {
@@ -203,8 +211,8 @@ button:disabled {
     cursor: not-allowed;
 }
 button svg {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
     flex-shrink: 0;
 }
 

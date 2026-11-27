@@ -148,19 +148,26 @@
         d.loadBtn.disabled = !canSaveLoad;
         d.clearBtn.disabled = globallyDisabled || !activeLayer || state.isAnimating;
         d.backgroundColorPicker.disabled = globallyDisabled || state.isAnimating;
-        d.colorPicker.disabled = globallyDisabled || (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor') || state.isAnimating;
+        d.colorPicker.disabled = globallyDisabled || (state.currentTool !== 'brush' && state.currentTool !== 'pathEditor' && state.currentTool !== 'shape') || state.isAnimating;
         if (d.colorPaletteBtn) d.colorPaletteBtn.disabled = globallyDisabled || state.isAnimating;
         if (state.isAnimating && state.paletteOpen && App.drawing?.toggleColorPalette) {
             App.drawing.toggleColorPalette(false);
         }
+        if (state.isAnimating && state.shapeTool?.pickerOpen && App.shapes?.toggleShapePicker) {
+            App.shapes.toggleShapePicker(false);
+        }
         d.brushSizeSlider.disabled = globallyDisabled || state.isAnimating;
         d.eraserSizeSlider.disabled = globallyDisabled || state.isAnimating;
+        if (d.shapeSizeSlider) d.shapeSizeSlider.disabled = globallyDisabled || state.isAnimating;
+        if (d.shapePickerToggleBtn) d.shapePickerToggleBtn.disabled = globallyDisabled || state.isAnimating;
+        if (d.shapeSquareLockBtn) d.shapeSquareLockBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.pressureToggleBtn) d.pressureToggleBtn.disabled = globallyDisabled || state.isAnimating;
         d.toolBrushBtn.disabled = globallyDisabled || state.isAnimating;
         d.toolEraserBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.toolPathEditorBtn) d.toolPathEditorBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.toolHandBtn) d.toolHandBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.toolEyedropperBtn) d.toolEyedropperBtn.disabled = globallyDisabled || state.isAnimating;
+        if (d.toolShapeBtn) d.toolShapeBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.refImageBtn) d.refImageBtn.disabled = globallyDisabled || state.isAnimating;
         const refHudLocked = globallyDisabled || state.isAnimating;
         if (d.refToggleBtn) d.refToggleBtn.disabled = refHudLocked;
@@ -187,7 +194,9 @@
             });
         }
         App.layers.updateLayerDeleteButton(globallyDisabled);
+        App.layers.updateLayerSoloButtons?.(globallyDisabled);
         App.layers.updateMoveLayerButtons(globallyDisabled);
+        App.layers.updateMergeSplitButtons(globallyDisabled);
 
         d.styleEditorDiv.querySelectorAll('input, select, button').forEach((el) => {
             el.disabled = globallyDisabled || state.isAnimating;
@@ -232,13 +241,18 @@
         d.previewFrameNextBtn.disabled = globallyDisabled || state.isAnimating || state.previewFrameIndex >= Math.max(1, state.loopFrames || 4);
 
         const canExport = App.exporter?.hasExportableContent ? App.exporter.hasExportableContent() : areAnyLayersDrawable;
+        const setAnimLabel = (text) => {
+            const lbl = d.animateDrawingBtn?.querySelector('.anim-btn-label');
+            if (lbl) lbl.textContent = text;
+            else if (d.animateDrawingBtn) d.animateDrawingBtn.textContent = text;
+        };
         if (state.isAnimating) {
             d.animateDrawingBtn.disabled = false;
-            d.animateDrawingBtn.textContent = 'Stop Animation';
+            setAnimLabel('Stop Animation');
             d.animateDrawingBtn.classList.add('is-animating');
             if (d.exportBtn) d.exportBtn.disabled = true;
         } else {
-            d.animateDrawingBtn.textContent = 'Start Animation';
+            setAnimLabel('Start Animation');
             d.animateDrawingBtn.classList.remove('is-animating');
             d.animateDrawingBtn.disabled = globallyDisabled || !areAnyLayersDrawable;
             if (d.exportBtn) d.exportBtn.disabled = globallyDisabled || !canExport;
@@ -264,6 +278,7 @@
         d.styleNameCancelBtn.addEventListener('click', App.styleEditor.hideStyleNameModal);
         d.styleNameOverlay.addEventListener('click', App.styleEditor.hideStyleNameModal);
         d.styleNameSaveBtn.addEventListener('click', App.styleEditor.commitStyleNameModal);
+        d.styleNameInput.addEventListener('input', App.styleEditor.clearStyleNameError);
         d.styleNameInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
@@ -281,6 +296,57 @@
 
         // Layers
         d.addLayerBtn.addEventListener('click', App.layers.addLayer);
+        if (d.mergeLayersBtn) d.mergeLayersBtn.addEventListener('click', App.layers.mergeSelectedLayers);
+        if (d.splitLayerBtn) d.splitLayerBtn.addEventListener('click', () => App.layers.splitActiveLayer());
+
+        // Draggable splitter between Layers card and Timeline/Style cards
+        if (d.inspectorSplitHandle && d.layerPanel) {
+            const SPLIT_STORAGE_KEY = 'boilboard_layers_panel_h_v1';
+            try {
+                const savedH = parseInt(localStorage.getItem(SPLIT_STORAGE_KEY), 10);
+                if (Number.isFinite(savedH) && savedH >= 175 && savedH <= 640) {
+                    d.layerPanel.style.height = `${savedH}px`;
+                }
+            } catch {}
+
+            let splitDrag = null;
+            const clampPanelHeight = (rawH) => {
+                const sidebar = d.layerPanel.parentElement;
+                const maxH = sidebar ? Math.max(220, Math.floor(sidebar.clientHeight * 0.68)) : 560;
+                return Math.max(175, Math.min(maxH, Math.round(rawH)));
+            };
+            d.inspectorSplitHandle.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                splitDrag = {
+                    pointerId: e.pointerId,
+                    startY: e.clientY,
+                    startH: d.layerPanel.getBoundingClientRect().height
+                };
+                d.inspectorSplitHandle.classList.add('is-dragging');
+                try { d.inspectorSplitHandle.setPointerCapture(e.pointerId); } catch {}
+            });
+            d.inspectorSplitHandle.addEventListener('pointermove', (e) => {
+                if (!splitDrag || e.pointerId !== splitDrag.pointerId) return;
+                const nextH = clampPanelHeight(splitDrag.startH + (e.clientY - splitDrag.startY));
+                d.layerPanel.style.height = `${nextH}px`;
+            });
+            const endSplitDrag = (e) => {
+                if (!splitDrag || (e && e.pointerId !== splitDrag.pointerId)) return;
+                const pid = splitDrag.pointerId;
+                splitDrag = null;
+                d.inspectorSplitHandle.classList.remove('is-dragging');
+                try { d.inspectorSplitHandle.releasePointerCapture(pid); } catch {}
+                const finalH = Math.round(d.layerPanel.getBoundingClientRect().height);
+                try { localStorage.setItem(SPLIT_STORAGE_KEY, String(finalH)); } catch {}
+            };
+            d.inspectorSplitHandle.addEventListener('pointerup', endSplitDrag);
+            d.inspectorSplitHandle.addEventListener('pointercancel', endSplitDrag);
+            d.inspectorSplitHandle.addEventListener('dblclick', () => {
+                d.layerPanel.style.height = '';
+                try { localStorage.removeItem(SPLIT_STORAGE_KEY); } catch {}
+            });
+        }
 
         // Tools & Drawing Controls
         d.toolBrushBtn.addEventListener('click', () => App.drawing.switchTool('brush'));
@@ -293,6 +359,9 @@
 
         // Path Editor Tool (edit nodes, density, add/delete & connect paths)
         App.pathEditor.bindEvents();
+
+        // Shape Tool (prepared vector shapes with live preview)
+        App.shapes?.bindEvents?.();
 
         // Color Palette Popover (Studio, Neon, Pastel, Ink + Pinned colors)
         App.drawing.bindColorPaletteEvents();
@@ -357,6 +426,7 @@
             state.currentBrushSize = parseInt(e.target.value, 10);
             d.brushSizeValueSpan.textContent = state.currentBrushSize;
             App.utils.updateBrushPreviewDot();
+            App.shapes?.syncShapeDrawerUI?.();
             if (state.currentTool === 'brush' && d.customCursor.style.display !== 'none') {
                 App.drawing.updateCustomCursor(
                     parseFloat(d.customCursor.style.left),
@@ -387,12 +457,35 @@
                 d.pressureToggleBtn.setAttribute('aria-pressed', String(state.pressureEnabled));
             });
         }
+        let bgColorFxTimerId = null;
+        let bgColorDraftRafId = null;
+        const flushBgColorPreview = (refreshLayers = true) => {
+            if (bgColorFxTimerId) { clearTimeout(bgColorFxTimerId); bgColorFxTimerId = null; }
+            if (bgColorDraftRafId) { cancelAnimationFrame(bgColorDraftRafId); bgColorDraftRafId = null; }
+            App.renderer.updateCanvasView();
+            if (refreshLayers) App.layers.populateLayerList();
+        };
         d.backgroundColorPicker.addEventListener('input', (e) => {
             if (state.isAnimating) return;
             state.currentBackgroundColor = e.target.value;
-            App.renderer.updateCanvasView();
-            App.layers.populateLayerList();
+            if (state.isStylePreviewMode) {
+                if (!bgColorDraftRafId) {
+                    bgColorDraftRafId = requestAnimationFrame(() => {
+                        bgColorDraftRafId = null;
+                        App.renderer.renderSimpleVisibleCanvas();
+                        if (App.pathEditor?.isActive()) App.pathEditor.renderOverlay();
+                    });
+                }
+                if (bgColorFxTimerId) clearTimeout(bgColorFxTimerId);
+                bgColorFxTimerId = setTimeout(() => flushBgColorPreview(true), 180);
+            } else {
+                App.renderer.updateCanvasView();
+            }
             App.persistence.scheduleAutosave();
+        });
+        d.backgroundColorPicker.addEventListener('change', () => {
+            if (state.isAnimating) return;
+            flushBgColorPreview(true);
         });
         d.colorPicker.addEventListener('input', (e) => {
             if (!state.isAnimating) {
@@ -429,6 +522,10 @@
         d.resolutionTypeRadios.forEach((radio) => {
             radio.addEventListener('change', App.persistence.handleResolutionTypeChange);
         });
+        [d.customWidthInput, d.customHeightInput].forEach((inputEl) => {
+            if (!inputEl) return;
+            inputEl.addEventListener('input', App.persistence.clearNewCanvasError);
+        });
         d.createNewCanvasBtn.addEventListener('click', () => {
             const selectedType = document.querySelector('input[name="resolutionType"]:checked').value;
             let width, height;
@@ -436,8 +533,10 @@
             if (selectedType === 'preset') {
                 [width, height] = d.presetResolutionSelect.value.split('x').map(Number);
             } else {
-                width = parseInt(d.customWidthInput.value, 10);
-                height = parseInt(d.customHeightInput.value, 10);
+                const rawW = d.customWidthInput.value.trim();
+                const rawH = d.customHeightInput.value.trim();
+                width = rawW === '' ? NaN : Number(rawW);
+                height = rawH === '' ? NaN : Number(rawH);
             }
             App.persistence.createNewCanvas(width, height, name);
         });
@@ -569,6 +668,9 @@
             if (state.paletteOpen) {
                 syncSlidingPill(d.paletteTabsContainer, '.pal-tab.active', true);
             }
+            if (state.shapeTool?.pickerOpen) {
+                syncSlidingPill(d.shapeTabsContainer, '.shape-tab.active', true);
+            }
         });
 
         document.addEventListener('keydown', (e) => {
@@ -581,6 +683,16 @@
                     e.preventDefault();
                     hideHelpModal();
                 }
+                return;
+            }
+            if (App.shapes?.isDraggingShape?.() && e.key === 'Escape') {
+                e.preventDefault();
+                App.shapes.cancelShapeDrag();
+                return;
+            }
+            if (state.shapeTool?.pickerOpen && e.key === 'Escape') {
+                e.preventDefault();
+                App.shapes.toggleShapePicker(false);
                 return;
             }
             if (state.paletteOpen && e.key === 'Escape') {
@@ -689,6 +801,13 @@
                     App.drawing.switchTool('hand');
                 } else if (e.key === 'i' || e.key === 'I') {
                     App.drawing.switchTool('eyedropper');
+                } else if (e.key === 'u' || e.key === 'U') {
+                    if (state.currentTool !== 'shape') {
+                        App.drawing.switchTool('shape');
+                        App.shapes?.toggleShapePicker?.(true);
+                    } else {
+                        App.shapes?.toggleShapePicker?.();
+                    }
                 } else if (e.key === '[' || e.key === ']') {
                     const delta = e.key === '[' ? -2 : 2;
                     const activeSlider = state.currentTool === 'eraser' ? d.eraserSizeSlider : d.brushSizeSlider;
@@ -708,6 +827,7 @@
         window.addEventListener('blur', () => {
             App.viewport.setSpacePressed(false);
             App.viewport.endPan();
+            App.shapes?.cancelShapeDrag?.();
         });
     }
 

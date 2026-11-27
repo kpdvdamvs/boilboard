@@ -62,6 +62,7 @@
             state.layers = [App.layers.createLayer('Layer 1')];
             state.activeLayerId = state.layers[0].id;
         }
+        state.selectedLayerIds = state.activeLayerId ? [state.activeLayerId] : [];
 
         if (options.migrateLegacyPresets) {
             state.layers.forEach((layer) => {
@@ -118,6 +119,7 @@
         state.layerHistory = [];
         state.layerHistoryIndex = -1;
         state.currentStrokeForRecording = null;
+        App.layers.clearSoloSnapshot?.();
 
         App.utils.updateResolutionDisplay();
         App.utils.updateDrawingNameDisplay();
@@ -197,11 +199,57 @@
         }
     }
 
+    function clearNewCanvasError() {
+        const { customResWrap, customWidthInput, customHeightInput, newCanvasErrorMsg } = App.dom;
+        if (customResWrap) {
+            if (customResWrap._revertTimer) {
+                clearTimeout(customResWrap._revertTimer);
+                customResWrap._revertTimer = null;
+            }
+            customResWrap.classList.remove('is-error');
+        }
+        [customWidthInput, customHeightInput].forEach((el) => {
+            if (!el) return;
+            el.classList.remove('is-error', 'is-shaking');
+            el.removeAttribute('aria-invalid');
+        });
+        if (newCanvasErrorMsg) newCanvasErrorMsg.textContent = '';
+    }
+
+    function showNewCanvasError(message, invalidFields = []) {
+        const { customResWrap, customWidthInput, customHeightInput, newCanvasErrorMsg } = App.dom;
+        if (newCanvasErrorMsg) newCanvasErrorMsg.textContent = message;
+        if (customResWrap) customResWrap.classList.add('is-error');
+
+        const fields = invalidFields.length > 0 ? invalidFields : [customWidthInput, customHeightInput];
+        [customWidthInput, customHeightInput].forEach((el) => {
+            if (!el) return;
+            const isBad = fields.includes(el);
+            el.classList.toggle('is-error', isBad);
+            if (isBad) {
+                el.setAttribute('aria-invalid', 'true');
+                el.classList.remove('is-shaking');
+                void el.offsetWidth;
+                el.classList.add('is-shaking');
+                setTimeout(() => el.classList.remove('is-shaking'), 300);
+            } else {
+                el.removeAttribute('aria-invalid');
+            }
+        });
+
+        const firstBad = fields.find((el) => el && !el.disabled);
+        if (firstBad) {
+            firstBad.focus();
+            firstBad.select?.();
+        }
+    }
+
     function showNewCanvasModal() {
         const {
             modalOverlay, newCanvasModal, presetResolutionSelect,
             customWidthInput, customHeightInput, drawingNameInput
         } = App.dom;
+        clearNewCanvasError();
         if (App.ui?.openModal) {
             App.ui.openModal(newCanvasModal, modalOverlay, 'block');
         } else {
@@ -223,6 +271,7 @@
     }
 
     function hideNewCanvasModal() {
+        clearNewCanvasError();
         if (App.ui?.closeModal) {
             App.ui.closeModal(App.dom.newCanvasModal, App.dom.modalOverlay);
         } else {
@@ -237,6 +286,7 @@
     function handleResolutionTypeChange() {
         const selectedType = document.querySelector('input[name="resolutionType"]:checked').value;
         const { presetResolutionSelect, customWidthInput, customHeightInput } = App.dom;
+        clearNewCanvasError();
         if (selectedType === 'preset') {
             presetResolutionSelect.disabled = false;
             customWidthInput.disabled = true;
@@ -252,20 +302,31 @@
     function createNewCanvas(width, height, name) {
         const state = App.state;
         const { MIN_CANVAS_DIM, MAX_CANVAS_WIDTH, MAX_CANVAS_HEIGHT } = App.constants;
-        const { canvas } = App.dom;
+        const { canvas, customWidthInput, customHeightInput } = App.dom;
 
         if (state.isAnimating) {
             App.animation.stopDrawingAnimation();
         }
 
-        if (
-            isNaN(width) || isNaN(height) ||
-            width < MIN_CANVAS_DIM || height < MIN_CANVAS_DIM ||
-            width > MAX_CANVAS_WIDTH || height > MAX_CANVAS_HEIGHT
-        ) {
-            alert(`Invalid dimensions. Must be between ${MIN_CANVAS_DIM}x${MIN_CANVAS_DIM} and ${MAX_CANVAS_WIDTH}x${MAX_CANVAS_HEIGHT}.`);
+        const widthBad = !Number.isFinite(width) || !Number.isInteger(width) || width < MIN_CANVAS_DIM || width > MAX_CANVAS_WIDTH;
+        const heightBad = !Number.isFinite(height) || !Number.isInteger(height) || height < MIN_CANVAS_DIM || height > MAX_CANVAS_HEIGHT;
+
+        if (widthBad || heightBad) {
+            const badFields = [];
+            if (widthBad && customWidthInput) badFields.push(customWidthInput);
+            if (heightBad && customHeightInput) badFields.push(customHeightInput);
+            let msg;
+            if (widthBad && heightBad) {
+                msg = `Width (${MIN_CANVAS_DIM}–${MAX_CANVAS_WIDTH}) & height (${MIN_CANVAS_DIM}–${MAX_CANVAS_HEIGHT}) required.`;
+            } else if (widthBad) {
+                msg = `Width must be a whole number from ${MIN_CANVAS_DIM} to ${MAX_CANVAS_WIDTH} px.`;
+            } else {
+                msg = `Height must be a whole number from ${MIN_CANVAS_DIM} to ${MAX_CANVAS_HEIGHT} px.`;
+            }
+            showNewCanvasError(msg, badFields);
             return false;
         }
+        clearNewCanvasError();
 
         state.currentDrawingName = (name && name.trim()) ? name.trim() : 'Untitled Drawing';
         canvas.width = width;
@@ -276,6 +337,8 @@
 
         state.layers = [App.layers.createLayer('Layer 1')];
         state.activeLayerId = state.layers[0].id;
+        state.selectedLayerIds = [state.activeLayerId];
+        App.layers.clearSoloSnapshot?.();
         App.layers.syncActiveLayerControls();
         App.layers.populateLayerList();
 
@@ -364,6 +427,7 @@
         hideConfirmDialog,
         showNewCanvasModal,
         hideNewCanvasModal,
+        clearNewCanvasError,
         handleResolutionTypeChange,
         createNewCanvas,
         saveDrawingState,

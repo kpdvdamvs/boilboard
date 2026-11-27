@@ -3,6 +3,13 @@
 
     let dragState = null;
     let densitySession = null;
+    let colorSession = null;
+    let colorFxDebounceId = null;
+    let colorDraftRafId = null;
+    let sizeSession = null;
+    let sizeFxDebounceId = null;
+    let sizeDraftRafId = null;
+    const COLOR_FX_DEBOUNCE_MS = 180;
 
     const HANDLE_CURSORS = {
         nw: 'nwse-resize',
@@ -69,7 +76,19 @@
         }
     }
 
+    function normalizeHexColor(color) {
+        if (typeof color !== 'string') return '#000000';
+        const c = color.trim();
+        if (/^#[0-9a-f]{6}$/i.test(c)) return c.toLowerCase();
+        if (/^#[0-9a-f]{3}$/i.test(c)) {
+            return ('#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3]).toLowerCase();
+        }
+        return '#000000';
+    }
+
     function clearSelection() {
+        finishColorSession(false);
+        finishSizeSession(false);
         const pe = getPE();
         pe.selectedStrokeIdx = -1;
         pe.selectedNodeIdx = -1;
@@ -382,6 +401,40 @@
             }
         }
 
+        if (d.pathColorInput) {
+            d.pathColorInput.disabled = !hasSel;
+            if (hasSel) {
+                const hex = normalizeHexColor(selStroke.color);
+                if (d.pathColorInput.value.toLowerCase() !== hex) {
+                    d.pathColorInput.value = hex;
+                }
+            }
+            const swatchLabel = d.pathColorInput.closest('.path-color-swatch');
+            if (swatchLabel) {
+                swatchLabel.title = hasSel
+                    ? `Path color (${normalizeHexColor(selStroke.color).toUpperCase()}) — click to change`
+                    : 'Select a path to change its color';
+            }
+        }
+        if (d.pathColorGroup) {
+            d.pathColorGroup.classList.toggle('is-disabled', !hasSel);
+        }
+        if (d.pathSizeSlider) {
+            d.pathSizeSlider.disabled = !hasSel;
+            const curSize = hasSel ? Math.max(1, Math.min(50, Math.round(selStroke.size || 5))) : 5;
+            if (!sizeSession) {
+                d.pathSizeSlider.value = String(curSize);
+            }
+            d.pathSizeSlider.title = hasSel
+                ? `Path thickness (${curSize}px)`
+                : 'Select a path to change its thickness';
+            if (d.pathSizeValue) {
+                d.pathSizeValue.textContent = hasSel ? `${curSize}px` : '—';
+            }
+        }
+        if (d.pathSizeGroup) {
+            d.pathSizeGroup.classList.toggle('is-disabled', !hasSel);
+        }
         if (d.pathDensitySlider) {
             d.pathDensitySlider.disabled = !hasStrokes;
             if (!densitySession) {
@@ -912,6 +965,231 @@
             }
         }
         commitLayerChange(beforeHistory);
+        return true;
+    }
+
+    // --- Path Color Editing ---
+
+    function beginColorSession() {
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return null;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return null;
+        colorSession = {
+            layerId: layer.id,
+            strokeIdx: pe.selectedStrokeIdx,
+            beforeHistory: App.utils.deepCopy(layer.layerHistory),
+            initialColor: normalizeHexColor(stroke.color),
+            changed: false
+        };
+        return colorSession;
+    }
+
+    function cancelColorPreviewTimers() {
+        if (colorFxDebounceId) {
+            clearTimeout(colorFxDebounceId);
+            colorFxDebounceId = null;
+        }
+        if (colorDraftRafId) {
+            cancelAnimationFrame(colorDraftRafId);
+            colorDraftRafId = null;
+        }
+    }
+
+    function previewSelectedPathColor(hex) {
+        if (!isActive()) return false;
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return false;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return false;
+
+        if (!colorSession || colorSession.layerId !== layer.id || colorSession.strokeIdx !== pe.selectedStrokeIdx) {
+            beginColorSession();
+        }
+        const norm = normalizeHexColor(hex);
+        if (normalizeHexColor(stroke.color) === norm) return true;
+        stroke.color = norm;
+        if (colorSession) colorSession.changed = true;
+
+        // Lightweight live color feedback while dragging: skip expensive Style Preview FX
+        // and layer-list DOM rebuilds until the user pauses dragging or confirms.
+        if (!colorDraftRafId) {
+            colorDraftRafId = requestAnimationFrame(() => {
+                colorDraftRafId = null;
+                App.renderer.renderSimpleVisibleCanvas();
+                if (isActive()) renderOverlay();
+            });
+        }
+        if (App.state.isStylePreviewMode) {
+            if (colorFxDebounceId) clearTimeout(colorFxDebounceId);
+            colorFxDebounceId = setTimeout(() => {
+                colorFxDebounceId = null;
+                if (colorDraftRafId) {
+                    cancelAnimationFrame(colorDraftRafId);
+                    colorDraftRafId = null;
+                }
+                App.renderer.updateCanvasView();
+            }, COLOR_FX_DEBOUNCE_MS);
+        }
+        return true;
+    }
+
+    function finishColorSession(showFeedback = true) {
+        cancelColorPreviewTimers();
+        if (!colorSession) return false;
+        const session = colorSession;
+        colorSession = null;
+        const layer = App.state.layers.find((l) => l.id === session.layerId);
+        const stroke = layer?.layerHistory?.[session.strokeIdx];
+        const finalHex = stroke ? normalizeHexColor(stroke.color) : session.initialColor;
+        if (session.changed && finalHex !== session.initialColor && layer) {
+            commitLayerChange(session.beforeHistory);
+            App.drawing?.pushRecentColor?.(finalHex);
+            if (showFeedback) {
+                App.ui?.showToast?.(`Path color ${finalHex.toUpperCase()}`);
+            }
+            return true;
+        }
+        App.renderer.updateCanvasView();
+        return false;
+    }
+
+    function setSelectedPathColor(hex, recordHistory = true) {
+        if (!isActive()) return false;
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return false;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return false;
+
+        const norm = normalizeHexColor(hex);
+        const prev = normalizeHexColor(stroke.color);
+        if (norm === prev) return false;
+
+        const beforeHistory = recordHistory ? App.utils.deepCopy(layer.layerHistory) : null;
+        stroke.color = norm;
+        if (recordHistory) {
+            commitLayerChange(beforeHistory);
+            App.ui?.showToast?.(`Path color ${norm.toUpperCase()}`);
+        } else {
+            App.renderer.updateCanvasView();
+            App.layers.populateLayerList();
+            syncToolbarUI();
+            renderOverlay();
+        }
+        return true;
+    }
+
+    // --- Path Thickness Editing (deferred Style Preview FX while dragging) ---
+
+    function cancelSizePreviewTimers() {
+        if (sizeFxDebounceId) {
+            clearTimeout(sizeFxDebounceId);
+            sizeFxDebounceId = null;
+        }
+        if (sizeDraftRafId) {
+            cancelAnimationFrame(sizeDraftRafId);
+            sizeDraftRafId = null;
+        }
+    }
+
+    function beginSizeSession() {
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return null;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return null;
+        sizeSession = {
+            layerId: layer.id,
+            strokeIdx: pe.selectedStrokeIdx,
+            beforeHistory: App.utils.deepCopy(layer.layerHistory),
+            initialSize: Math.max(1, Math.min(50, Math.round(stroke.size || 5))),
+            changed: false
+        };
+        return sizeSession;
+    }
+
+    function previewSelectedPathSize(rawSize) {
+        if (!isActive()) return false;
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return false;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return false;
+
+        if (!sizeSession || sizeSession.layerId !== layer.id || sizeSession.strokeIdx !== pe.selectedStrokeIdx) {
+            beginSizeSession();
+        }
+        const nextSize = Math.max(1, Math.min(50, Math.round(Number(rawSize) || stroke.size || 5)));
+        if (App.dom.pathSizeValue) App.dom.pathSizeValue.textContent = `${nextSize}px`;
+        if (Math.round(stroke.size || 5) === nextSize) return true;
+        stroke.size = nextSize;
+        if (sizeSession) sizeSession.changed = true;
+
+        if (!sizeDraftRafId) {
+            sizeDraftRafId = requestAnimationFrame(() => {
+                sizeDraftRafId = null;
+                App.renderer.renderSimpleVisibleCanvas();
+                if (isActive()) renderOverlay();
+            });
+        }
+        if (App.state.isStylePreviewMode) {
+            if (sizeFxDebounceId) clearTimeout(sizeFxDebounceId);
+            sizeFxDebounceId = setTimeout(() => {
+                sizeFxDebounceId = null;
+                if (sizeDraftRafId) {
+                    cancelAnimationFrame(sizeDraftRafId);
+                    sizeDraftRafId = null;
+                }
+                App.renderer.updateCanvasView();
+            }, COLOR_FX_DEBOUNCE_MS);
+        }
+        return true;
+    }
+
+    function finishSizeSession(showFeedback = true) {
+        cancelSizePreviewTimers();
+        if (!sizeSession) return false;
+        const session = sizeSession;
+        sizeSession = null;
+        const layer = App.state.layers.find((l) => l.id === session.layerId);
+        const stroke = layer?.layerHistory?.[session.strokeIdx];
+        const finalSize = stroke ? Math.max(1, Math.min(50, Math.round(stroke.size || 5))) : session.initialSize;
+        if (session.changed && finalSize !== session.initialSize && layer) {
+            commitLayerChange(session.beforeHistory);
+            if (showFeedback) {
+                App.ui?.showToast?.(`Path thickness ${finalSize}px`);
+            }
+            return true;
+        }
+        App.renderer.updateCanvasView();
+        return false;
+    }
+
+    function setSelectedPathSize(rawSize, recordHistory = true) {
+        if (!isActive()) return false;
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return false;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return false;
+
+        const nextSize = Math.max(1, Math.min(50, Math.round(Number(rawSize) || stroke.size || 5)));
+        if (Math.round(stroke.size || 5) === nextSize) return false;
+
+        const beforeHistory = recordHistory ? App.utils.deepCopy(layer.layerHistory) : null;
+        stroke.size = nextSize;
+        if (recordHistory) {
+            commitLayerChange(beforeHistory);
+            App.ui?.showToast?.(`Path thickness ${nextSize}px`);
+        } else {
+            App.renderer.updateCanvasView();
+            App.layers.populateLayerList();
+            syncToolbarUI();
+            renderOverlay();
+        }
         return true;
     }
 
@@ -1460,6 +1738,47 @@
         if (d.pathDuplicateBtn) d.pathDuplicateBtn.addEventListener('click', duplicateSelectedPath);
         if (d.pathDeleteBtn) d.pathDeleteBtn.addEventListener('click', deleteSelected);
 
+        if (d.pathColorInput) {
+            d.pathColorInput.addEventListener('pointerdown', () => {
+                if (!colorSession) beginColorSession();
+            });
+            d.pathColorInput.addEventListener('focus', () => {
+                if (!colorSession) beginColorSession();
+            });
+            d.pathColorInput.addEventListener('input', (e) => {
+                previewSelectedPathColor(e.target.value);
+            });
+            d.pathColorInput.addEventListener('change', (e) => {
+                previewSelectedPathColor(e.target.value);
+                finishColorSession(true);
+            });
+            d.pathColorInput.addEventListener('blur', () => {
+                finishColorSession(true);
+            });
+        }
+
+        if (d.pathSizeSlider) {
+            d.pathSizeSlider.addEventListener('pointerdown', () => {
+                if (!sizeSession) beginSizeSession();
+            });
+            d.pathSizeSlider.addEventListener('focus', () => {
+                if (!sizeSession) beginSizeSession();
+            });
+            d.pathSizeSlider.addEventListener('input', (e) => {
+                previewSelectedPathSize(e.target.value);
+            });
+            d.pathSizeSlider.addEventListener('change', (e) => {
+                previewSelectedPathSize(e.target.value);
+                finishSizeSession(true);
+            });
+            d.pathSizeSlider.addEventListener('pointerup', () => {
+                finishSizeSession(true);
+            });
+            d.pathSizeSlider.addEventListener('blur', () => {
+                finishSizeSession(true);
+            });
+        }
+
         if (d.pathDensityLessBtn) d.pathDensityLessBtn.addEventListener('click', () => stepDensity(-1));
         if (d.pathDensityMoreBtn) d.pathDensityMoreBtn.addEventListener('click', () => stepDensity(1));
         if (d.pathDensitySlider) {
@@ -1523,6 +1842,8 @@
         flipSelectedPath,
         rotateSelectedPath,
         duplicateSelectedPath,
+        setSelectedPathColor,
+        setSelectedPathSize,
         commitConnectPath,
         handleKeyDown
     };

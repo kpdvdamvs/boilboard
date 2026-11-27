@@ -2,6 +2,34 @@
     'use strict';
 
     let expandedOpacityLayerId = null;
+    let preSoloVisibility = null;
+
+    function clearSoloSnapshot() {
+        preSoloVisibility = null;
+    }
+
+    function isLayerSoloed(layerId) {
+        const layers = App.state.layers || [];
+        if (layers.length <= 1) return false;
+        let targetVisible = false;
+        for (const layer of layers) {
+            if (layer.id === layerId) {
+                if (!layer.isVisible) return false;
+                targetVisible = true;
+            } else if (layer.isVisible) {
+                return false;
+            }
+        }
+        return targetVisible;
+    }
+
+    function getVisibilitySnapshot() {
+        const snapshot = {};
+        (App.state.layers || []).forEach((l) => {
+            snapshot[l.id] = Boolean(l.isVisible);
+        });
+        return snapshot;
+    }
 
     function getDefaultStyleName() {
         const idx = parseInt(App.dom?.styleSelect?.value, 10);
@@ -105,24 +133,230 @@
         return layers.find((l) => l.id === activeLayerId) || null;
     }
 
-    function setActiveLayer(layerId) {
+    function syncSelectedLayers() {
         const state = App.state;
-        if (state.activeLayerId === layerId) {
+        const validIds = new Set(state.layers.map((l) => l.id));
+        const seen = new Set();
+        const cleaned = [];
+        if (Array.isArray(state.selectedLayerIds)) {
+            state.selectedLayerIds.forEach((id) => {
+                if (validIds.has(id) && !seen.has(id)) {
+                    seen.add(id);
+                    cleaned.push(id);
+                }
+            });
+        }
+        if (cleaned.length === 0 && state.activeLayerId && validIds.has(state.activeLayerId)) {
+            cleaned.push(state.activeLayerId);
+        }
+        state.selectedLayerIds = cleaned;
+        return cleaned;
+    }
+
+    function getSelectedLayersInOrder() {
+        const ids = syncSelectedLayers();
+        return ids
+            .map((id) => App.state.layers.find((l) => l.id === id))
+            .filter(Boolean);
+    }
+
+    function setActiveLayer(layerId, options = {}) {
+        const state = App.state;
+        const preserveSelection = Boolean(options.preserveSelection);
+        const layerExists = state.layers.some((l) => l.id === layerId);
+        const nextId = (!layerExists && layerId !== null) ? (state.layers[0]?.id || null) : layerId;
+
+        const selectionCollapsed = !preserveSelection
+            && (state.selectedLayerIds.length !== 1 || state.selectedLayerIds[0] !== nextId);
+
+        if (state.activeLayerId === nextId && !selectionCollapsed) {
             syncActiveLayerControls();
+            updateMergeSplitButtons();
             return;
         }
-        const layerExists = state.layers.some((l) => l.id === layerId);
-        if (!layerExists && layerId !== null) {
-            console.error('Attempted to activate non-existent layer:', layerId);
-            state.activeLayerId = state.layers[0]?.id || null;
+        state.activeLayerId = nextId;
+        if (!preserveSelection) {
+            state.selectedLayerIds = nextId ? [nextId] : [];
         } else {
-            state.activeLayerId = layerId;
+            syncSelectedLayers();
         }
         syncActiveLayerControls();
         populateLayerList();
         if (App.pathEditor?.refresh) {
             App.pathEditor.refresh(true);
         }
+    }
+
+    function toggleLayerSelection(layerId) {
+        const state = App.state;
+        if (state.isAnimating || !state.layers.some((l) => l.id === layerId)) return;
+        const sel = syncSelectedLayers();
+        const idx = sel.indexOf(layerId);
+        if (idx >= 0) {
+            if (sel.length <= 1) return;
+            sel.splice(idx, 1);
+            if (state.activeLayerId === layerId) {
+                state.activeLayerId = sel[sel.length - 1] || state.layers[0]?.id || null;
+            }
+        } else {
+            sel.push(layerId);
+            state.activeLayerId = layerId;
+        }
+        state.selectedLayerIds = sel;
+        syncActiveLayerControls();
+        populateLayerList();
+        if (App.pathEditor?.refresh) {
+            App.pathEditor.refresh(true);
+        }
+    }
+
+    function rangeSelectLayer(layerId) {
+        const state = App.state;
+        if (state.isAnimating || !state.layers.some((l) => l.id === layerId)) return;
+        const sel = syncSelectedLayers();
+        const visualLayers = [...state.layers].reverse();
+        const anchorId = sel[sel.length - 1] || state.activeLayerId || layerId;
+        const anchorIdx = visualLayers.findIndex((l) => l.id === anchorId);
+        const targetIdx = visualLayers.findIndex((l) => l.id === layerId);
+        if (anchorIdx === -1 || targetIdx === -1) {
+            setActiveLayer(layerId);
+            return;
+        }
+        const step = targetIdx >= anchorIdx ? 1 : -1;
+        for (let i = anchorIdx; step > 0 ? i <= targetIdx : i >= targetIdx; i += step) {
+            const id = visualLayers[i].id;
+            if (!sel.includes(id)) {
+                sel.push(id);
+            }
+        }
+        state.selectedLayerIds = sel;
+        state.activeLayerId = layerId;
+        syncActiveLayerControls();
+        populateLayerList();
+        if (App.pathEditor?.refresh) {
+            App.pathEditor.refresh(true);
+        }
+    }
+
+    function mergeSelectedLayers() {
+        const state = App.state;
+        if (state.isAnimating) return false;
+        const ordered = getSelectedLayersInOrder();
+        if (ordered.length < 2) return false;
+
+        const beforeState = {
+            layers: App.utils.deepCopy(state.layers),
+            activeLayerId: state.activeLayerId,
+            selectedLayerIds: [...state.selectedLayerIds]
+        };
+
+        // First selected layer anchors name, style, opacity, visibility, and stack slot;
+        // paths are concatenated strictly in selection order.
+        const baseLayer = ordered[0];
+        const removeIds = new Set(ordered.slice(1).map((l) => l.id));
+        const mergedHistory = [];
+        ordered.forEach((layer) => {
+            if (Array.isArray(layer.layerHistory)) {
+                layer.layerHistory.forEach((stroke) => {
+                    mergedHistory.push(App.utils.deepCopy(stroke));
+                });
+            }
+        });
+
+        baseLayer.layerHistory = mergedHistory;
+        state.layers = state.layers.filter((l) => !removeIds.has(l.id));
+        if (expandedOpacityLayerId && removeIds.has(expandedOpacityLayerId)) {
+            expandedOpacityLayerId = null;
+        }
+        state.activeLayerId = baseLayer.id;
+        state.selectedLayerIds = [baseLayer.id];
+        clearSoloSnapshot();
+
+        const afterState = {
+            layers: App.utils.deepCopy(state.layers),
+            activeLayerId: state.activeLayerId,
+            selectedLayerIds: [...state.selectedLayerIds]
+        };
+
+        App.history.saveLayerState('merge_layers', baseLayer.id, beforeState, afterState);
+        syncActiveLayerControls();
+        populateLayerList();
+        App.renderer.updateCanvasView();
+        if (App.pathEditor?.refresh) App.pathEditor.refresh(true);
+        App.ui.setControlsDisabled(false);
+        App.ui?.showToast?.(`Merged ${ordered.length} layers into "${baseLayer.name}"`, 'success');
+        return true;
+    }
+
+    function splitActiveLayer(targetLayerId = null) {
+        const state = App.state;
+        if (state.isAnimating) return false;
+        const idToSplit = targetLayerId || state.activeLayerId;
+        const layerIndex = state.layers.findIndex((l) => l.id === idToSplit);
+        if (layerIndex === -1) return false;
+        const source = state.layers[layerIndex];
+        if (!source || !Array.isArray(source.layerHistory) || source.layerHistory.length <= 1) {
+            return false;
+        }
+
+        const beforeState = {
+            layers: App.utils.deepCopy(state.layers),
+            activeLayerId: state.activeLayerId,
+            selectedLayerIds: [...state.selectedLayerIds]
+        };
+
+        const usedNames = new Set(
+            state.layers
+                .filter((l) => l.id !== source.id)
+                .map((l) => (l.name || '').trim().toLowerCase())
+        );
+        const baseName = (source.name || 'Layer').trim() || 'Layer';
+        const baseStyle = App.styleEditor
+            ? App.styleEditor.ensureLayerStyle(source)
+            : source.style;
+        const stamp = Date.now();
+
+        const splitLayers = source.layerHistory.map((stroke, idx) => {
+            let candidate = `${baseName}_${idx + 1}`;
+            let suffix = 2;
+            while (usedNames.has(candidate.toLowerCase())) {
+                candidate = `${baseName}_${idx + 1} (${suffix})`;
+                suffix++;
+            }
+            usedNames.add(candidate.toLowerCase());
+            return {
+                id: `layer_${stamp}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+                name: candidate,
+                isVisible: source.isVisible,
+                styleName: source.styleName || getDefaultStyleName(),
+                style: baseStyle ? App.utils.deepCopy(baseStyle) : null,
+                opacity: typeof source.opacity === 'number' ? source.opacity : 1.0,
+                layerHistory: [App.utils.deepCopy(stroke)]
+            };
+        });
+
+        state.layers.splice(layerIndex, 1, ...splitLayers);
+        if (expandedOpacityLayerId === source.id) {
+            expandedOpacityLayerId = null;
+        }
+        state.activeLayerId = splitLayers[0].id;
+        state.selectedLayerIds = [splitLayers[0].id];
+        clearSoloSnapshot();
+
+        const afterState = {
+            layers: App.utils.deepCopy(state.layers),
+            activeLayerId: state.activeLayerId,
+            selectedLayerIds: [...state.selectedLayerIds]
+        };
+
+        App.history.saveLayerState('split_layer', null, beforeState, afterState);
+        syncActiveLayerControls();
+        populateLayerList();
+        App.renderer.updateCanvasView();
+        if (App.pathEditor?.refresh) App.pathEditor.refresh(true);
+        App.ui.setControlsDisabled(false);
+        App.ui?.showToast?.(`Split "${source.name}" into ${splitLayers.length} layers`, 'success');
+        return true;
     }
 
     function setActiveLayerStyle(styleName, recordHistory = true) {
@@ -137,6 +371,7 @@
         const beforeState = { layers: App.utils.deepCopy(state.layers), activeLayerId: state.activeLayerId };
         const newLayer = createLayer();
         state.layers.push(newLayer);
+        clearSoloSnapshot();
         const newActiveLayerId = newLayer.id;
         const afterState = { layers: App.utils.deepCopy(state.layers), activeLayerId: newActiveLayerId };
         setActiveLayer(newActiveLayerId);
@@ -167,6 +402,7 @@
         };
         // Insert right above the original layer in visual stack order
         state.layers.splice(sourceIdx + 1, 0, duplicated);
+        clearSoloSnapshot();
         const afterState = { layers: App.utils.deepCopy(state.layers), activeLayerId: copyId };
 
         setActiveLayer(copyId);
@@ -190,6 +426,7 @@
         const beforeState = { layers: App.utils.deepCopy(state.layers), activeLayerId: state.activeLayerId };
         state.layers.splice(layerIndex, 1);
         if (expandedOpacityLayerId === idToDelete) expandedOpacityLayerId = null;
+        clearSoloSnapshot();
 
         let newActiveLayerId = state.activeLayerId;
         if (idToDelete === state.activeLayerId) {
@@ -242,12 +479,76 @@
         if (App.state.isAnimating) return;
         const layer = App.state.layers.find((l) => l.id === layerId);
         if (!layer) return;
+        clearSoloSnapshot();
         const beforeState = { isVisible: layer.isVisible };
         layer.isVisible = !layer.isVisible;
         const afterState = { isVisible: layer.isVisible };
         App.history.saveLayerState('visibility', layerId, beforeState, afterState);
         populateLayerList();
         App.renderer.updateCanvasView();
+    }
+
+    function soloLayer(layerId) {
+        const state = App.state;
+        if (state.isAnimating) return false;
+        const layers = state.layers || [];
+        if (layers.length <= 1) return false;
+        const target = layers.find((l) => l.id === layerId);
+        if (!target) return false;
+
+        const beforeVis = getVisibilitySnapshot();
+        const alreadySoloed = isLayerSoloed(layerId);
+
+        if (alreadySoloed) {
+            // Un-solo: restore pre-solo visibility snapshot if it actually shows another layer, otherwise show all.
+            let usedSnapshot = false;
+            if (preSoloVisibility) {
+                const wouldRestoreOther = layers.some(
+                    (l) => l.id !== layerId && Boolean(preSoloVisibility[l.id])
+                );
+                if (wouldRestoreOther) {
+                    layers.forEach((l) => {
+                        if (Object.prototype.hasOwnProperty.call(preSoloVisibility, l.id)) {
+                            l.isVisible = Boolean(preSoloVisibility[l.id]);
+                        }
+                    });
+                    usedSnapshot = true;
+                }
+            }
+            if (!usedSnapshot) {
+                layers.forEach((l) => {
+                    l.isVisible = true;
+                });
+            }
+            clearSoloSnapshot();
+        } else {
+            // Entering solo (or switching solo to another layer): preserve original pre-solo visibility if already soloing.
+            const anySoloActive = layers.some((l) => isLayerSoloed(l.id));
+            if (!anySoloActive || !preSoloVisibility) {
+                preSoloVisibility = { ...beforeVis };
+            }
+            layers.forEach((l) => {
+                l.isVisible = l.id === layerId;
+            });
+        }
+
+        const afterVis = getVisibilitySnapshot();
+        const changed = layers.some((l) => beforeVis[l.id] !== afterVis[l.id]);
+        if (!changed) return false;
+
+        App.history.saveLayerState(
+            'layers_visibility',
+            layerId,
+            { visibilityById: beforeVis },
+            { visibilityById: afterVis }
+        );
+        populateLayerList();
+        App.renderer.updateCanvasView();
+        App.ui?.showToast?.(
+            alreadySoloed ? 'Restored layer visibility' : `Soloed "${target.name}"`,
+            alreadySoloed ? 'default' : 'amber'
+        );
+        return true;
     }
 
     function moveLayer(direction) {
@@ -359,13 +660,14 @@
         input.select();
     }
 
-    const DRAG_HANDLE_SVG = `<svg viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="3" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="13" r="1.2"/><circle cx="8.5" cy="13" r="1.2"/></svg>`;
-    const EYE_VISIBLE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
-    const EYE_HIDDEN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
-    const OPACITY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg>`;
-    const DUPLICATE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="11" height="14" rx="2"/><path d="M15 8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-1" stroke-dasharray="2.4 2"/></svg>`;
-    const RENAME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
-    const DELETE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+    const DRAG_HANDLE_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M360-160q-33 0-56.5-23.5T280-240q0-33 23.5-56.5T360-320q33 0 56.5 23.5T440-240q0 33-23.5 56.5T360-160Zm240 0q-33 0-56.5-23.5T520-240q0-33 23.5-56.5T600-320q33 0 56.5 23.5T680-240q0 33-23.5 56.5T600-160ZM360-400q-33 0-56.5-23.5T280-480q0-33 23.5-56.5T360-560q33 0 56.5 23.5T440-480q0 33-23.5 56.5T360-400Zm240 0q-33 0-56.5-23.5T520-480q0-33 23.5-56.5T600-560q33 0 56.5 23.5T680-480q0 33-23.5 56.5T600-400ZM360-640q-33 0-56.5-23.5T280-720q0-33 23.5-56.5T360-800q33 0 56.5 23.5T440-720q0 33-23.5 56.5T360-640Zm240 0q-33 0-56.5-23.5T520-720q0-33 23.5-56.5T600-800q33 0 56.5 23.5T680-720q0 33-23.5 56.5T600-640Z"/></svg>`;
+    const EYE_VISIBLE_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-320q75 0 127.5-52.5T660-500q0-75-52.5-127.5T480-680q-75 0-127.5 52.5T300-500q0 75 52.5 127.5T480-320Zm0-72q-45 0-76.5-31.5T372-500q0-45 31.5-76.5T480-608q45 0 76.5 31.5T588-500q0 45-31.5 76.5T480-392Zm0 192q-134 0-244.5-72T61-462q-5-9-7.5-18.5T51-500q0-10 2.5-19.5T61-538q64-118 174.5-190T480-800q134 0 244.5 72T899-538q5 9 7.5 18.5T909-500q0 10-2.5 19.5T899-462q-64 118-174.5 190T480-200Zm0-300Zm0 220q113 0 207.5-59.5T832-500q-50-101-144.5-160.5T480-720q-113 0-207.5 59.5T128-500q50 101 144.5 160.5T480-280Z"/></svg>`;
+    const EYE_HIDDEN_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M607-627q29 29 42.5 66t9.5 76q0 15-11 25.5T622-449q-15 0-25.5-10.5T586-485q5-26-3-50t-25-41q-17-17-41-26t-51-4q-15 0-25.5-11T430-643q0-15 10.5-25.5T466-679q38-4 75 9.5t66 42.5Zm-127-93q-19 0-37 1.5t-36 5.5q-17 3-30.5-5T358-742q-5-16 3.5-31t24.5-18q23-5 46.5-7t47.5-2q137 0 250.5 72T904-534q4 8 6 16.5t2 17.5q0 9-1.5 17.5T905-466q-18 40-44.5 75T802-327q-12 11-28 9t-26-16q-10-14-8.5-30.5T753-392q24-23 44-50t35-58q-50-101-144.5-160.5T480-720Zm0 520q-134 0-245-72.5T60-463q-5-8-7.5-17.5T50-500q0-10 2-19t7-18q20-40 46.5-76.5T166-680l-83-84q-11-12-10.5-28.5T84-820q11-11 28-11t28 11l680 680q11 11 11.5 27.5T820-84q-11 11-28 11t-28-11L624-222q-35 11-71 16.5t-73 5.5ZM222-624q-29 26-53 57t-41 67q50 101 144.5 160.5T480-280q20 0 39-2.5t39-5.5l-36-38q-11 3-21 4.5t-21 1.5q-75 0-127.5-52.5T300-500q0-11 1.5-21t4.5-21l-84-82Zm319 93Zm-151 75Z"/></svg>`;
+    const SOLO_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M200-120q-33 0-56.5-23.5T120-200v-120q0-17 11.5-28.5T160-360q17 0 28.5 11.5T200-320v120h120q17 0 28.5 11.5T360-160q0 17-11.5 28.5T320-120H200Zm560 0H640q-17 0-28.5-11.5T600-160q0-17 11.5-28.5T640-200h120v-120q0-17 11.5-28.5T800-360q17 0 28.5 11.5T840-320v120q0 33-23.5 56.5T760-120ZM120-640v-120q0-33 23.5-56.5T200-840h120q17 0 28.5 11.5T360-800q0 17-11.5 28.5T320-760H200v120q0 17-11.5 28.5T160-600q-17 0-28.5-11.5T120-640Zm640 0v-120H640q-17 0-28.5-11.5T600-800q0-17 11.5-28.5T640-840h120q33 0 56.5 23.5T840-760v120q0 17-11.5 28.5T800-600q-17 0-28.5-11.5T760-640ZM480-360q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35Zm0-80q17 0 28.5-11.5T520-480q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480q0 17 11.5 28.5T480-440Z"/></svg>`;
+    const OPACITY_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-120q-133 0-226.5-92T160-436q0-65 25-121.5T254-658l184-181q9-8 20-12.5t22-4.5q11 0 22 4.5t20 12.5l184 181q44 44 69 100.5T800-436q0 132-93.5 224T480-120ZM242-400h474q12-72-13.5-123T650-600L480-768 310-600q-27 26-53 77t-15 123Z"/></svg>`;
+    const DUPLICATE_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-520q0-17 11.5-28.5T160-720q17 0 28.5 11.5T200-680v520h400q17 0 28.5 11.5T640-120q0 17-11.5 28.5T600-80H200Zm160-240v-480 480Z"/></svg>`;
+    const RENAME_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M200-200h57l391-391-57-57-391 391v57Zm-40 80q-17 0-28.5-11.5T120-160v-97q0-16 6-30.5t17-25.5l505-504q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L313-143q-11 11-25.5 17t-30.5 6h-97Zm600-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/></svg>`;
+    const DELETE_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM400-280q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280ZM280-720v520-520Z"/></svg>`;
 
     let dragReorder = null;
 
@@ -445,13 +747,23 @@
             expandedOpacityLayerId = null;
         }
 
+        const selectedIds = syncSelectedLayers();
+        const isMultiSelect = selectedIds.length >= 2;
+
         layerList.innerHTML = '';
         [...layers].reverse().forEach((layer) => {
             const li = document.createElement('li');
             li.dataset.layerId = layer.id;
-            li.title = `Layer: ${layer.name}`;
+            const selOrderIdx = selectedIds.indexOf(layer.id);
+            const isSelected = selOrderIdx >= 0;
+            li.title = isMultiSelect
+                ? `Layer: ${layer.name} (Ctrl+Click to toggle selection, Shift+Click for range)`
+                : `Layer: ${layer.name} (Ctrl+Click or Shift+Click to multi-select for Merge)`;
             if (layer.id === activeLayerId) {
                 li.classList.add('active-layer');
+            }
+            if (isMultiSelect && isSelected) {
+                li.classList.add('is-selected');
             }
             if (!layer.isVisible) {
                 li.classList.add('layer-hidden');
@@ -519,6 +831,13 @@
                 startRenamingLayer(layer, nameSpan);
             });
 
+            if (isMultiSelect && isSelected) {
+                const orderBadge = document.createElement('span');
+                orderBadge.classList.add('layer-sel-order');
+                orderBadge.textContent = String(selOrderIdx + 1);
+                orderBadge.title = `Merge order #${selOrderIdx + 1}`;
+                nameRow.appendChild(orderBadge);
+            }
             nameRow.appendChild(nameSpan);
             nameRow.appendChild(renameBtn);
 
@@ -551,11 +870,38 @@
             opTag.textContent = opacityPct < 100 ? `${opacityPct}%` : '';
             metaRow.appendChild(opTag);
 
+            const pathCount = Array.isArray(layer.layerHistory) ? layer.layerHistory.length : 0;
+            if (pathCount > 1) {
+                const pathTag = document.createElement('span');
+                pathTag.classList.add('layer-path-count');
+                pathTag.textContent = `· ${pathCount}p`;
+                pathTag.title = `${pathCount} paths (can be split)`;
+                metaRow.appendChild(pathTag);
+            }
+
             infoWrap.appendChild(nameRow);
             infoWrap.appendChild(metaRow);
 
             const actionsWrap = document.createElement('div');
             actionsWrap.classList.add('layer-row-actions');
+
+            const isSoloed = isLayerSoloed(layer.id);
+            const canSolo = layers.length > 1;
+            const soloBtn = document.createElement('button');
+            soloBtn.type = 'button';
+            soloBtn.classList.add('layer-action-btn', 'layer-solo-btn');
+            if (isSoloed) soloBtn.classList.add('is-solo-active');
+            soloBtn.innerHTML = SOLO_SVG;
+            soloBtn.title = !canSolo
+                ? 'Solo Layer (requires 2+ layers)'
+                : (isSoloed ? `Exit Solo (restore other layers)` : `Solo ${layer.name} (hide all other layers)`);
+            soloBtn.setAttribute('aria-label', isSoloed ? `Exit solo for ${layer.name}` : `Solo ${layer.name}`);
+            soloBtn.setAttribute('aria-pressed', String(isSoloed));
+            soloBtn.disabled = isAnimating || !canSolo;
+            soloBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                soloLayer(layer.id);
+            });
 
             const isOpacityOpen = expandedOpacityLayerId === layer.id;
 
@@ -594,6 +940,7 @@
                 deleteLayer(layer.id);
             });
 
+            actionsWrap.appendChild(soloBtn);
             actionsWrap.appendChild(opacityBtn);
             actionsWrap.appendChild(duplicateBtn);
             actionsWrap.appendChild(deleteBtn);
@@ -678,20 +1025,71 @@
 
             li.appendChild(row);
             li.appendChild(opacityDrawer);
-            li.addEventListener('click', () => {
-                if (!App.state.isAnimating) setActiveLayer(layer.id);
+            li.addEventListener('click', (e) => {
+                if (App.state.isAnimating) return;
+                if (e.ctrlKey || e.metaKey) {
+                    toggleLayerSelection(layer.id);
+                } else if (e.shiftKey) {
+                    rangeSelectLayer(layer.id);
+                } else {
+                    setActiveLayer(layer.id);
+                }
             });
             layerList.appendChild(li);
         });
 
         updateLayerDeleteButton();
+        updateLayerSoloButtons();
         updateMoveLayerButtons();
+        updateMergeSplitButtons();
+    }
+
+    function updateMergeSplitButtons(globallyDisabled = false) {
+        const locked = Boolean(globallyDisabled || App.state.isAnimating);
+        const ordered = getSelectedLayersInOrder();
+        const canMerge = !locked && ordered.length >= 2;
+        const activeLayer = getActiveLayer();
+        const pathCount = Array.isArray(activeLayer?.layerHistory) ? activeLayer.layerHistory.length : 0;
+        const canSplit = !locked && Boolean(activeLayer) && pathCount > 1;
+
+        if (App.dom.mergeLayersBtn) {
+            App.dom.mergeLayersBtn.disabled = !canMerge;
+            App.dom.mergeLayersBtn.classList.toggle('is-ready', canMerge);
+            if (ordered.length >= 2) {
+                const orderPreview = ordered.map((l) => l.name).join(' → ');
+                App.dom.mergeLayersBtn.title = `Merge ${ordered.length} layers in selection order: ${orderPreview}`;
+            } else {
+                App.dom.mergeLayersBtn.title = 'Merge selected layers in selection order (Ctrl+Click or Shift+Click layers to select multiple)';
+            }
+        }
+        if (App.dom.mergeLayersCount) {
+            App.dom.mergeLayersCount.style.display = ordered.length >= 2 ? 'inline-block' : 'none';
+            App.dom.mergeLayersCount.textContent = String(ordered.length);
+        }
+        if (App.dom.splitLayerBtn) {
+            App.dom.splitLayerBtn.disabled = !canSplit;
+            App.dom.splitLayerBtn.classList.toggle('is-ready', canSplit);
+            if (activeLayer && pathCount > 1) {
+                App.dom.splitLayerBtn.title = `Split "${activeLayer.name}" (${pathCount} paths) into ${activeLayer.name}_1 … ${activeLayer.name}_${pathCount}`;
+            } else {
+                App.dom.splitLayerBtn.title = 'Split active layer into one layer per path (requires 2+ paths on active layer)';
+            }
+        }
     }
 
     function updateLayerDeleteButton(globallyDisabled = false) {
         const disabled = App.state.layers.length <= 1 || App.state.isAnimating || globallyDisabled;
         if (App.dom.layerList) {
             App.dom.layerList.querySelectorAll('.layer-delete-btn').forEach((btn) => {
+                btn.disabled = disabled;
+            });
+        }
+    }
+
+    function updateLayerSoloButtons(globallyDisabled = false) {
+        const disabled = App.state.layers.length <= 1 || App.state.isAnimating || globallyDisabled;
+        if (App.dom.layerList) {
+            App.dom.layerList.querySelectorAll('.layer-solo-btn').forEach((btn) => {
                 btn.disabled = disabled;
             });
         }
@@ -737,13 +1135,24 @@
         deleteActiveLayer,
         setActiveLayer,
         getActiveLayer,
+        syncSelectedLayers,
+        getSelectedLayersInOrder,
+        toggleLayerSelection,
+        rangeSelectLayer,
+        mergeSelectedLayers,
+        splitActiveLayer,
         toggleLayerVisibility,
+        soloLayer,
+        isLayerSoloed,
+        clearSoloSnapshot,
         moveLayer,
         reorderLayer,
         renderLayerThumbnail,
         populateLayerList,
         startRenamingLayer,
         updateLayerDeleteButton,
-        updateMoveLayerButtons
+        updateLayerSoloButtons,
+        updateMoveLayerButtons,
+        updateMergeSplitButtons
     };
 })(window.DrawApp = window.DrawApp || {});

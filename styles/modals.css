@@ -247,6 +247,80 @@
     color: var(--text-muted);
     font-size: 12px;
 }
+
+/* Inline Form Validation + transitions.dev 12-error-state-shake */
+.custom-res-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.t-input {
+    transition:
+        border-color var(--duration-quick) ease-out,
+        box-shadow var(--duration-quick) ease-out,
+        background-color var(--duration-quick) ease-out;
+    will-change: transform;
+}
+.t-input.is-error {
+    border-color: var(--danger) !important;
+    box-shadow: 0 0 0 2px var(--danger-soft) !important;
+    background-color: rgba(240, 103, 116, 0.06);
+    transition:
+        border-color var(--revert-dur, 280ms) ease-out,
+        box-shadow var(--revert-dur, 280ms) ease-out,
+        background-color var(--revert-dur, 280ms) ease-out;
+}
+.t-input.is-shaking {
+    animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear;
+}
+@keyframes t-input-shake {
+    0%     { transform: translateX(0);                                 animation-timing-function: var(--shake-ease); }
+    28.57% { transform: translateX(var(--shake-distance));             animation-timing-function: var(--shake-ease); }
+    57.14% { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); }
+    78.57% { transform: translateX(var(--shake-overshoot));            animation-timing-function: var(--shake-ease); }
+    100%   { transform: translateX(0); }
+}
+.t-error-msg.modal-error-msg {
+    margin: 0;
+    padding: 0 2px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--danger);
+    min-height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-2px);
+    transition:
+        opacity var(--revert-dur, 280ms) ease-out,
+        transform var(--revert-dur, 280ms) ease-out,
+        visibility 0s linear var(--revert-dur, 280ms);
+}
+.custom-res-wrap .t-error-msg.modal-error-msg {
+    padding-left: 88px;
+}
+.t-error-msg.modal-error-msg::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--danger);
+    flex-shrink: 0;
+}
+.t-input-wrap.is-error .t-error-msg.modal-error-msg {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    transition:
+        opacity var(--revert-dur, 280ms) ease-out,
+        transform var(--revert-dur, 280ms) ease-out,
+        visibility 0s linear 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+    .t-input { animation: none !important; transform: none !important; }
+}
 #confirmModalMessage {
     margin: 0;
     color: var(--text-secondary);
@@ -314,9 +388,11 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-weight: 700;
-    font-size: 14px;
     flex-shrink: 0;
+}
+.help-badge svg {
+    width: 17px;
+    height: 17px;
 }
 .help-modal-header h2 {
     margin: 0;
@@ -332,12 +408,14 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    font-size: 18px;
-    line-height: 1;
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
+}
+.help-close-btn svg {
+    width: 18px;
+    height: 18px;
 }
 .help-close-btn:hover {
     background-color: var(--bg-control);

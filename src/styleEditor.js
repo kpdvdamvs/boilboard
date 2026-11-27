@@ -53,7 +53,7 @@
     }
 
     const styleParamConfigs = getStyleParamConfigs();
-    const RESET_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
+    const RESET_ICON_SVG = `<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z"/></svg>`;
 
     const FX_RUNNER_DEFAULTS = App.constants?.FX_RUNNER_DEFAULTS || {
         enabled: false,
@@ -727,9 +727,20 @@
         }
     }
 
+    function clearStyleNameError() {
+        const { styleNameFieldWrap, styleNameInput, styleNameErrorMsg } = App.dom;
+        if (styleNameFieldWrap) styleNameFieldWrap.classList.remove('is-error');
+        if (styleNameInput) {
+            styleNameInput.classList.remove('is-error', 'is-shaking');
+            styleNameInput.removeAttribute('aria-invalid');
+        }
+        if (styleNameErrorMsg) styleNameErrorMsg.textContent = '';
+    }
+
     function openStyleNameModal(mode, initialValue) {
         const d = App.dom;
         styleModalMode = mode;
+        clearStyleNameError();
         d.styleNameModalTitle.textContent = mode === 'rename' ? 'Rename custom preset' : 'Save layer style as preset';
         d.styleNameSaveBtn.textContent = mode === 'rename' ? 'Rename' : 'Save preset';
         d.styleNameInput.value = initialValue;
@@ -744,6 +755,7 @@
     }
 
     function hideStyleNameModal() {
+        clearStyleNameError();
         if (App.ui?.closeModal) {
             App.ui.closeModal(App.dom.styleNameModal, App.dom.styleNameOverlay);
         } else {
@@ -759,9 +771,21 @@
     function commitStyleNameModal() {
         const newName = App.dom.styleNameInput.value.trim();
         if (!newName) {
-            App.dom.styleNameInput.focus();
+            const { styleNameFieldWrap, styleNameInput, styleNameErrorMsg } = App.dom;
+            if (styleNameErrorMsg) styleNameErrorMsg.textContent = 'Enter a preset name.';
+            if (styleNameFieldWrap) styleNameFieldWrap.classList.add('is-error');
+            if (styleNameInput) {
+                styleNameInput.classList.add('is-error');
+                styleNameInput.setAttribute('aria-invalid', 'true');
+                styleNameInput.classList.remove('is-shaking');
+                void styleNameInput.offsetWidth;
+                styleNameInput.classList.add('is-shaking');
+                setTimeout(() => styleNameInput.classList.remove('is-shaking'), 300);
+                styleNameInput.focus();
+            }
             return;
         }
+        clearStyleNameError();
         const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
 
         if (styleModalMode === 'rename') {
@@ -1013,6 +1037,7 @@
         loadStylesFromStorage,
         ensureAllCustomDefaults,
         hideStyleNameModal,
+        clearStyleNameError,
         commitStyleNameModal,
         addNewStyle,
         renameSelectedStyle,

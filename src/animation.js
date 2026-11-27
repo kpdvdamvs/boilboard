@@ -1,6 +1,13 @@
 (function (App) {
     'use strict';
 
+    function setAnimateButtonLabel(btn, text) {
+        if (!btn) return;
+        const labelEl = btn.querySelector('.anim-btn-label');
+        if (labelEl) labelEl.textContent = text;
+        else btn.textContent = text;
+    }
+
     function startDrawingAnimation() {
         const state = App.state;
         const { statusOverlay, animateDrawingBtn } = App.dom;
@@ -13,7 +20,7 @@
         state.animationFrameCounter = 0;
         App.ui.setControlsDisabled(true);
         statusOverlay.style.display = 'block';
-        animateDrawingBtn.textContent = 'Stop Animation';
+        setAnimateButtonLabel(animateDrawingBtn, 'Stop Animation');
         animateDrawingBtn.classList.add('is-animating');
         animateDrawingBtn.disabled = false;
         const updatePlaybackFrameLabel = () => {
@@ -42,7 +49,7 @@
 
         App.ui.setControlsDisabled(false);
         statusOverlay.style.display = 'none';
-        animateDrawingBtn.textContent = 'Start Animation';
+        setAnimateButtonLabel(animateDrawingBtn, 'Start Animation');
         animateDrawingBtn.classList.remove('is-animating');
         App.styleEditor.updateDeleteButtonStyle();
         updatePreviewFrameLabel();

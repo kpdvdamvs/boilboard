@@ -82,7 +82,7 @@
             App.drawing.hideCustomCursor();
             if (canvas) canvas.style.cursor = 'default';
         } else if (canvas) {
-            canvas.style.cursor = App.state.currentTool === 'eyedropper' ? 'crosshair' : 'none';
+            canvas.style.cursor = (App.state.currentTool === 'eyedropper' || App.state.currentTool === 'shape') ? 'crosshair' : 'none';
         }
     }
 

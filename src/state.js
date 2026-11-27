@@ -191,9 +191,16 @@
             connectPoints: [],
             connectCursor: null
         },
+        shapeTool: {
+            activeShapeId: 'rectangle',
+            activeCategory: 'basic',
+            pickerOpen: false,
+            lockAspect: false
+        },
         straightLineOrigin: null,
         layers: [],
         activeLayerId: null,
+        selectedLayerIds: [],
         currentFidelity: 100,
         currentPathRandomness: 0,
         currentAnimationFPS: 6,

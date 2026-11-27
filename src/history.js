@@ -37,10 +37,19 @@
             }
             case 'add_layer':
             case 'delete_layer':
-            case 'move_layer': {
+            case 'move_layer':
+            case 'merge_layers':
+            case 'split_layer': {
                 if (stateData.layers && stateData.activeLayerId !== undefined) {
                     state.layers = App.utils.deepCopy(stateData.layers);
                     state.activeLayerId = stateData.activeLayerId;
+                    if (Array.isArray(stateData.selectedLayerIds)) {
+                        state.selectedLayerIds = [...stateData.selectedLayerIds];
+                    } else {
+                        state.selectedLayerIds = state.activeLayerId ? [state.activeLayerId] : [];
+                    }
+                    App.layers.syncActiveLayerControls();
+                    if (App.pathEditor?.refresh) App.pathEditor.refresh(true);
                     needsRepopulate = true;
                 } else {
                     console.error(`Undo/Redo Error: Invalid state data for ${actionType}`);
@@ -51,9 +60,24 @@
                 const layer = state.layers.find((l) => l.id === targetLayerId);
                 if (layer && stateData.isVisible !== undefined) {
                     layer.isVisible = stateData.isVisible;
+                    if (App.layers?.clearSoloSnapshot) App.layers.clearSoloSnapshot();
                     needsRepopulate = true;
                 } else {
                     console.error(`Undo/Redo Error: Layer ${targetLayerId} not found or invalid state for ${actionType}`);
+                }
+                break;
+            }
+            case 'layers_visibility': {
+                if (stateData && stateData.visibilityById && typeof stateData.visibilityById === 'object') {
+                    state.layers.forEach((layer) => {
+                        if (Object.prototype.hasOwnProperty.call(stateData.visibilityById, layer.id)) {
+                            layer.isVisible = Boolean(stateData.visibilityById[layer.id]);
+                        }
+                    });
+                    if (App.layers?.clearSoloSnapshot) App.layers.clearSoloSnapshot();
+                    needsRepopulate = true;
+                } else {
+                    console.error(`Undo/Redo Error: Invalid state data for ${actionType}`);
                 }
                 break;
             }
