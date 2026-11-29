@@ -407,36 +407,36 @@
             paths: () => starPolygon(12, 0.62, -90)
         },
         {
-            id: 'line', name: 'Straight Line', category: 'stars', directional: true,
+            id: 'line', name: 'Straight Line', category: 'stars', directional: true, open: true,
             paths: () => [[{ x: 0.08, y: 0.92 }, { x: 0.92, y: 0.08 }]]
         },
         {
-            id: 'wave', name: 'Sine Wave', category: 'stars', previewAspect: 1.6,
+            id: 'wave', name: 'Sine Wave', category: 'stars', previewAspect: 1.6, open: true,
             paths: () => sampleWave(2, 64)
         },
         {
-            id: 'zigzag', name: 'Zigzag', category: 'stars', previewAspect: 1.6,
+            id: 'zigzag', name: 'Zigzag', category: 'stars', previewAspect: 1.6, open: true,
             paths: () => sampleZigzag(4)
         },
         {
-            id: 'spiral', name: 'Spiral', category: 'stars',
+            id: 'spiral', name: 'Spiral', category: 'stars', open: true,
             paths: () => sampleSpiral(2.6, 90)
         },
         {
-            id: 'arc', name: 'Arch / Rainbow', category: 'stars', previewAspect: 1.5,
+            id: 'arc', name: 'Arch / Rainbow', category: 'stars', previewAspect: 1.5, open: true,
             paths: () => sampleArch(36)
         },
 
         // --- ARROWS & CALLOUTS (8) ---
         {
-            id: 'arrowRight', name: 'Line Arrow', category: 'arrows', directional: true,
+            id: 'arrowRight', name: 'Line Arrow', category: 'arrows', directional: true, open: true,
             paths: () => [
                 [{ x: 0.08, y: 0.5 }, { x: 0.92, y: 0.5 }],
                 [{ x: 0.64, y: 0.22 }, { x: 0.92, y: 0.5 }, { x: 0.64, y: 0.78 }]
             ]
         },
         {
-            id: 'arrowDouble', name: 'Double Arrow', category: 'arrows', directional: true,
+            id: 'arrowDouble', name: 'Double Arrow', category: 'arrows', directional: true, open: true,
             paths: () => [
                 [{ x: 0.08, y: 0.5 }, { x: 0.92, y: 0.5 }],
                 [{ x: 0.32, y: 0.24 }, { x: 0.08, y: 0.5 }, { x: 0.32, y: 0.76 }],
@@ -468,7 +468,7 @@
             ]]
         },
         {
-            id: 'curvedArrow', name: 'Curved Arrow', category: 'arrows',
+            id: 'curvedArrow', name: 'Curved Arrow', category: 'arrows', open: true,
             paths: () => sampleCurvedArrow()
         },
         {
@@ -682,6 +682,7 @@
         const w = x1 - x0;
         const h = y1 - y0;
         const normPaths = getNormalizedPaths(shapeId);
+        const isClosed = !shape.open;
         const mapped = normPaths.map((pts) =>
             pts.map((p) => ({
                 x: x0 + p.x * w,
@@ -689,10 +690,22 @@
             }))
         );
 
+        const outPaths = (subdivide ? mapped.map((p) => subdividePolyline(p, 12)) : mapped).map((pts) => {
+            if (isClosed && pts.length >= 4) {
+                const first = pts[0];
+                const last = pts[pts.length - 1];
+                if (Math.hypot(last.x - first.x, last.y - first.y) < 0.5) {
+                    return pts.slice(0, pts.length - 1);
+                }
+            }
+            return pts;
+        });
+
         return {
-            paths: subdivide ? mapped.map((p) => subdividePolyline(p, 12)) : mapped,
+            paths: outPaths,
             bounds: { x: x0, y: y0, w, h, length: Math.hypot(w, h) },
-            isDirectional: false
+            isDirectional: false,
+            isClosed
         };
     }
 
@@ -726,20 +739,43 @@
             ctx.setLineDash([]);
         }
 
-        // Live shape stroke preview
-        ctx.strokeStyle = state.currentColor;
-        ctx.lineWidth = Math.max(1, state.currentBrushSize);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        geom.paths.forEach((pts) => {
-            if (pts.length < 2) return;
-            ctx.beginPath();
-            ctx.moveTo(pts[0].x, pts[0].y);
-            for (let i = 1; i < pts.length; i++) {
-                ctx.lineTo(pts[i].x, pts[i].y);
-            }
-            ctx.stroke();
-        });
+        // Live shape fill & stroke preview
+        const shapeTool = state.shapeTool || {};
+        const fillMode = geom.isClosed ? (shapeTool.fillMode || 'stroke') : 'stroke';
+        if (fillMode === 'fill' || fillMode === 'both') {
+            ctx.save();
+            ctx.fillStyle = shapeTool.fillColor || state.currentColor || '#e63946';
+            ctx.globalAlpha = Math.max(0.05, Math.min(1, shapeTool.fillAlpha ?? 1));
+            geom.paths.forEach((pts) => {
+                if (pts.length < 3) return;
+                ctx.beginPath();
+                if (shapeTool.fillInverted) {
+                    const pad = Math.max(App.dom.canvas.width, App.dom.canvas.height, 400);
+                    ctx.rect(-pad, -pad, App.dom.canvas.width + pad * 2, App.dom.canvas.height + pad * 2);
+                }
+                ctx.moveTo(pts[0].x, pts[0].y);
+                for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+                ctx.closePath();
+                ctx.fill(shapeTool.fillInverted ? 'evenodd' : 'nonzero');
+            });
+            ctx.restore();
+        }
+        if (fillMode !== 'fill') {
+            ctx.strokeStyle = state.currentColor;
+            ctx.lineWidth = Math.max(1, state.shapeTool?.strokeSize ?? state.currentBrushSize);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            geom.paths.forEach((pts) => {
+                if (pts.length < 2) return;
+                ctx.beginPath();
+                ctx.moveTo(pts[0].x, pts[0].y);
+                for (let i = 1; i < pts.length; i++) {
+                    ctx.lineTo(pts[i].x, pts[i].y);
+                }
+                if (geom.isClosed) ctx.closePath();
+                ctx.stroke();
+            });
+        }
 
         // Compact dimension readout badge near bottom-right of shape
         const label = geom.isDirectional
@@ -862,13 +898,27 @@
         }
 
         const beforeState = { layerHistory: App.utils.deepCopy(activeLayer.layerHistory) };
+        const shapeTool = state.shapeTool || {};
+        const shapeStrokeSize = shapeTool.strokeSize ?? state.currentBrushSize;
+        const fillMode = geom.isClosed ? (shapeTool.fillMode || 'stroke') : 'stroke';
         geom.paths.forEach((pts) => {
             if (pts.length >= 2) {
-                activeLayer.layerHistory.push({
+                const newStroke = {
                     points: pts,
                     color: state.currentColor,
-                    size: state.currentBrushSize
-                });
+                    size: shapeStrokeSize
+                };
+                if (geom.isClosed && pts.length >= 3) {
+                    newStroke.closed = true;
+                    if (fillMode === 'fill' || fillMode === 'both') {
+                        newStroke.filled = true;
+                        newStroke.fillColor = shapeTool.fillColor || state.currentColor;
+                        newStroke.fillAlpha = Math.max(0.05, Math.min(1, shapeTool.fillAlpha ?? 1));
+                        if (fillMode === 'fill') newStroke.strokeHidden = true;
+                        if (shapeTool.fillInverted) newStroke.fillInverted = true;
+                    }
+                }
+                activeLayer.layerHistory.push(newStroke);
             }
         });
         const afterState = { layerHistory: App.utils.deepCopy(activeLayer.layerHistory) };
@@ -896,14 +946,15 @@
         if (d.shapeActiveNameReadout) {
             d.shapeActiveNameReadout.textContent = shape.name;
         }
+        const shapeSize = st.strokeSize ?? App.state.currentBrushSize;
         if (d.shapeSizeSlider) {
-            d.shapeSizeSlider.value = String(App.state.currentBrushSize);
+            d.shapeSizeSlider.value = String(shapeSize);
         }
         if (d.shapeSizeValueSpan) {
-            d.shapeSizeValueSpan.textContent = String(App.state.currentBrushSize);
+            d.shapeSizeValueSpan.textContent = String(shapeSize);
         }
         if (d.shapeSizeDot) {
-            const clamped = Math.max(2, Math.min(16, App.state.currentBrushSize));
+            const clamped = Math.max(2, Math.min(16, shapeSize));
             d.shapeSizeDot.style.width = `${clamped}px`;
             d.shapeSizeDot.style.height = `${clamped}px`;
             d.shapeSizeDot.style.backgroundColor = App.state.currentColor;
@@ -912,6 +963,44 @@
             d.shapeSquareLockBtn.classList.toggle('active', Boolean(st.lockAspect));
             d.shapeSquareLockBtn.setAttribute('aria-pressed', String(Boolean(st.lockAspect)));
         }
+        const mode = st.fillMode || 'stroke';
+        const isOpenShape = Boolean(shape.open);
+        if (d.shapeFillBadge) {
+            d.shapeFillBadge.classList.toggle('is-active', !isOpenShape && mode !== 'stroke');
+        }
+        if (d.shapeFillSection) {
+            d.shapeFillSection.classList.toggle('is-disabled', isOpenShape);
+            d.shapeFillSection.setAttribute('aria-disabled', String(isOpenShape));
+        }
+        if (d.shapeFillModeGroup) {
+            d.shapeFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.fillMode === mode);
+                btn.disabled = isOpenShape || App.state.isAnimating;
+            });
+        }
+        if (d.shapeFillDetails) {
+            d.shapeFillDetails.style.display = (!isOpenShape && mode !== 'stroke') ? 'flex' : 'none';
+        }
+        if (d.shapeFillColorInput) {
+            if (st.fillColor) d.shapeFillColorInput.value = st.fillColor;
+            d.shapeFillColorInput.disabled = isOpenShape || App.state.isAnimating;
+        }
+        if (d.shapeFillAlphaSlider) {
+            d.shapeFillAlphaSlider.value = String(Math.round((st.fillAlpha ?? 1) * 100));
+            d.shapeFillAlphaSlider.disabled = isOpenShape || App.state.isAnimating;
+        }
+        if (d.shapeFillAlphaValue) {
+            d.shapeFillAlphaValue.textContent = `${Math.round((st.fillAlpha ?? 1) * 100)}%`;
+        }
+        if (d.shapeFillInvertBtn) {
+            d.shapeFillInvertBtn.classList.toggle('active', !isOpenShape && Boolean(st.fillInverted));
+            d.shapeFillInvertBtn.setAttribute('aria-pressed', String(!isOpenShape && Boolean(st.fillInverted)));
+            d.shapeFillInvertBtn.disabled = isOpenShape || mode === 'stroke' || App.state.isAnimating;
+        }
+    }
+
+    function toggleFillPopover(forceOpen = null) {
+        toggleShapePicker(forceOpen);
     }
 
     function renderShapeGrid() {
@@ -1017,13 +1106,12 @@
 
         if (d.shapeSizeSlider) {
             d.shapeSizeSlider.addEventListener('input', (e) => {
-                if (state.isAnimating) return;
+                if (state.isAnimating || !state.shapeTool) return;
                 const val = parseInt(e.target.value, 10);
-                state.currentBrushSize = val;
-                if (d.brushSizeSlider) d.brushSizeSlider.value = String(val);
-                if (d.brushSizeValueSpan) d.brushSizeValueSpan.textContent = String(val);
-                App.utils.updateBrushPreviewDot();
-                syncShapeDrawerUI();
+                if (!isNaN(val)) {
+                    state.shapeTool.strokeSize = Math.max(1, Math.min(50, val));
+                    syncShapeDrawerUI();
+                }
             });
         }
 
@@ -1045,16 +1133,49 @@
             });
         }
 
+        if (d.shapeFillModeGroup) {
+            d.shapeFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    if (state.isAnimating || !state.shapeTool || getShapeById(state.shapeTool.activeShapeId).open) return;
+                    state.shapeTool.fillMode = btn.dataset.fillMode || 'stroke';
+                    syncShapeDrawerUI();
+                });
+            });
+        }
+        if (d.shapeFillColorInput) {
+            const onShapeFillColor = (e) => {
+                if (!state.shapeTool) return;
+                state.shapeTool.fillColor = e.target.value;
+            };
+            d.shapeFillColorInput.addEventListener('input', onShapeFillColor);
+            d.shapeFillColorInput.addEventListener('change', onShapeFillColor);
+        }
+        if (d.shapeFillAlphaSlider) {
+            d.shapeFillAlphaSlider.addEventListener('input', (e) => {
+                if (!state.shapeTool) return;
+                const pct = Math.max(5, Math.min(100, parseInt(e.target.value, 10) || 100));
+                state.shapeTool.fillAlpha = pct / 100;
+                syncShapeDrawerUI();
+            });
+        }
+        if (d.shapeFillInvertBtn) {
+            d.shapeFillInvertBtn.addEventListener('click', () => {
+                if (state.isAnimating || !state.shapeTool || state.shapeTool.fillMode === 'stroke' || getShapeById(state.shapeTool.activeShapeId).open) return;
+                state.shapeTool.fillInverted = !state.shapeTool.fillInverted;
+                syncShapeDrawerUI();
+            });
+        }
+
         document.addEventListener('pointerdown', (e) => {
-            if (!state.shapeTool?.pickerOpen) return;
-            if (
-                d.shapePickerPopover?.contains(e.target)
-                || d.toolShapeBtn?.contains(e.target)
-                || d.shapePickerToggleBtn?.contains(e.target)
-            ) {
-                return;
+            if (state.shapeTool?.pickerOpen) {
+                if (!(
+                    d.shapePickerPopover?.contains(e.target)
+                    || d.toolShapeBtn?.contains(e.target)
+                    || d.shapePickerToggleBtn?.contains(e.target)
+                )) {
+                    toggleShapePicker(false);
+                }
             }
-            toggleShapePicker(false);
         });
 
         syncShapeDrawerUI();
@@ -1073,6 +1194,7 @@
         cancelShapeDrag,
         selectShape,
         toggleShapePicker,
+        toggleFillPopover,
         syncShapeDrawerUI,
         renderShapeGrid,
         bindEvents

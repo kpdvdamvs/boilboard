@@ -3,6 +3,26 @@
 
     let eraserGestureBeforeState = null;
     let eraserGestureModified = false;
+    let smoothPos = null;
+    let lastRawPointerPos = null;
+    const lastCanvasPointer = { clientX: 0, clientY: 0, inside: false };
+
+    function setCanvasPointerOutside() {
+        lastCanvasPointer.inside = false;
+        hideCustomCursor();
+    }
+
+    function restoreCustomCursorIfInside() {
+        const state = App.state;
+        if (!lastCanvasPointer.inside || state.isAnimating || App.viewport?.isPanModeActive()) return;
+        if (state.currentTool === 'brush' || state.currentTool === 'eraser') {
+            updateCustomCursor(
+                lastCanvasPointer.clientX,
+                lastCanvasPointer.clientY,
+                state.currentTool === 'eraser' ? state.eraserRadius * 2 : state.currentBrushSize
+            );
+        }
+    }
 
     function updateCustomCursor(x, y, size) {
         const { customCursor, canvas } = App.dom;
@@ -282,6 +302,9 @@
             App.shapes?.cancelShapeDrag?.();
             if (state.shapeTool?.pickerOpen) App.shapes?.toggleShapePicker?.(false);
         }
+        if (wasPathEditor && tool !== 'pathEditor') {
+            App.pathEditor?.toggleFillPopover?.(false);
+        }
         if (state.reference?.isEditing && App.reference?.setEditMode) {
             App.reference.setEditMode(false);
         }
@@ -299,6 +322,13 @@
         if (toolEyedropperBtn) toolEyedropperBtn.classList.toggle('active', isEyedropper);
         if (toolShapeBtn) toolShapeBtn.classList.toggle('active', isShape);
         if (brushSizeDrawer) brushSizeDrawer.classList.toggle('is-open', isBrush);
+        if (!isBrush && App.dom.brushOptionsPopover && App.ui?.setPopoverOpen) {
+            App.ui.setPopoverOpen(App.dom.brushOptionsPopover, false, 'flex');
+            if (App.dom.brushOptionsBtn) {
+                App.dom.brushOptionsBtn.classList.remove('active');
+                App.dom.brushOptionsBtn.setAttribute('aria-expanded', 'false');
+            }
+        }
         if (eraserSizeDrawer) eraserSizeDrawer.classList.toggle('is-open', isEraser);
         if (shapeToolDrawer) shapeToolDrawer.classList.toggle('is-open', isShape);
         colorPicker.disabled = !(isBrush || isPathEditor || isShape);
@@ -324,10 +354,14 @@
         const scaleY = canvasDom.height / rect.height;
         const usePressure = App.state.pressureEnabled && event.pointerType === 'pen';
         const rawPressure = typeof event.pressure === 'number' && event.pressure > 0 ? event.pressure : 0.5;
+        // Subtle power-curve calibration keeps light tablet strokes crisp without vanishing
+        const calibrated = usePressure
+            ? Math.max(0.15, Math.min(1, Math.pow(Math.max(0.01, Math.min(1, rawPressure)), 0.85)))
+            : 1;
         return {
             x: (event.clientX - rect.left) * scaleX,
             y: (event.clientY - rect.top) * scaleY,
-            p: usePressure ? Math.max(0.15, Math.min(1, rawPressure)) : 1
+            p: calibrated
         };
     }
 
@@ -365,6 +399,13 @@
                 if (distSq <= radiusSquared) {
                     modified = true;
                     const originalProps = { color: stroke.color, size: stroke.size };
+                    if (stroke.filled) {
+                        originalProps.filled = true;
+                        if (stroke.fillColor) originalProps.fillColor = stroke.fillColor;
+                        if (typeof stroke.fillAlpha === 'number') originalProps.fillAlpha = stroke.fillAlpha;
+                        if (stroke.strokeHidden) originalProps.strokeHidden = true;
+                        if (stroke.fillInverted) originalProps.fillInverted = true;
+                    }
 
                     if (points.length <= 2) {
                         historyToModify.splice(strokeIndex, 1);
@@ -383,6 +424,124 @@
             }
         }
         return modified;
+    }
+
+    function drawBrushFillLivePreview(ctx, stroke) {
+        const state = App.state;
+        const mode = state.brushFillMode || 'stroke';
+        if (!stroke || !stroke.points || stroke.points.length < 2 || mode === 'stroke') return;
+
+        App.renderer.renderSimpleVisibleCanvas();
+        const pts = stroke.points;
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const closeDist = Math.hypot(last.x - first.x, last.y - first.y);
+        const snapPx = App.constants.AUTO_CLOSE_SNAP_PX || 18;
+        const canSnapClose = pts.length >= 3 && closeDist <= snapPx;
+
+        ctx.save();
+        if (pts.length >= 3) {
+            const fillColor = state.brushFillColor || state.currentColor || '#e63946';
+            const fillAlpha = Math.max(0.05, Math.min(1, state.brushFillAlpha ?? 1));
+            ctx.fillStyle = fillColor;
+            ctx.globalAlpha = fillAlpha * 0.65;
+            ctx.beginPath();
+            if (state.brushFillInverted) {
+                const pad = Math.max(App.dom.canvas.width, App.dom.canvas.height, 400);
+                ctx.rect(-pad, -pad, App.dom.canvas.width + pad * 2, App.dom.canvas.height + pad * 2);
+            }
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.closePath();
+            ctx.fill(state.brushFillInverted ? 'evenodd' : 'nonzero');
+        }
+
+        if (mode !== 'fill') {
+            ctx.strokeStyle = stroke.color;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = Math.max(1, stroke.size);
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.stroke();
+        }
+
+        if (pts.length >= 3) {
+            if (canSnapClose) {
+                ctx.strokeStyle = '#34d399';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(first.x, first.y, 7, 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
+                ctx.lineWidth = 1.2;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(last.x, last.y);
+                ctx.lineTo(first.x, first.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+        ctx.restore();
+    }
+
+    function applyFillMetadataToStroke(stroke, mode, fillColor, fillAlpha, fillInverted, snapClose) {
+        if (!stroke || !stroke.points || stroke.points.length < 2) return;
+        const pts = stroke.points;
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const snapPx = App.constants.AUTO_CLOSE_SNAP_PX || 18;
+        if (pts.length >= 3 && (snapClose || Math.hypot(last.x - first.x, last.y - first.y) <= snapPx)) {
+            if (Math.hypot(last.x - first.x, last.y - first.y) <= snapPx && pts.length > 3) {
+                pts.pop();
+            }
+            stroke.closed = true;
+        }
+        if (mode === 'fill' || mode === 'both') {
+            stroke.filled = true;
+            stroke.fillColor = fillColor || stroke.color;
+            stroke.fillAlpha = Math.max(0.05, Math.min(1, fillAlpha ?? 1));
+            if (mode === 'fill') stroke.strokeHidden = true;
+            else delete stroke.strokeHidden;
+            if (fillInverted) stroke.fillInverted = true;
+            else delete stroke.fillInverted;
+        }
+    }
+
+    function syncBrushFillUI() {
+        const d = App.dom;
+        const state = App.state;
+        const mode = state.brushFillMode || 'stroke';
+        if (d.brushFillModeGroup) {
+            d.brushFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.fillMode === mode);
+            });
+        }
+        if (d.brushFillDetails) {
+            d.brushFillDetails.style.display = mode === 'stroke' ? 'none' : 'flex';
+        }
+        if (d.brushFillColorInput && state.brushFillColor) {
+            d.brushFillColorInput.value = state.brushFillColor;
+        }
+        if (d.brushFillAlphaSlider) {
+            d.brushFillAlphaSlider.value = String(Math.round((state.brushFillAlpha ?? 1) * 100));
+        }
+        if (d.brushFillAlphaValue) {
+            d.brushFillAlphaValue.textContent = `${Math.round((state.brushFillAlpha ?? 1) * 100)}%`;
+        }
+        if (d.brushFillInvertBtn) {
+            d.brushFillInvertBtn.classList.toggle('active', Boolean(state.brushFillInverted));
+            d.brushFillInvertBtn.setAttribute('aria-pressed', String(Boolean(state.brushFillInverted)));
+            d.brushFillInvertBtn.disabled = mode === 'stroke' || state.isAnimating;
+        }
+        if (d.brushOptionsBadge) {
+            const hasActiveOpt = (state.brushSmoothing || 0) > 0 || !state.pressureEnabled || mode !== 'stroke';
+            d.brushOptionsBadge.classList.toggle('is-active', hasActiveOpt);
+        }
     }
 
     function startDrawing(e) {
@@ -423,6 +582,8 @@
 
         if (state.currentTool === 'brush') {
             state.isDrawing = true;
+            smoothPos = { x: pos.x, y: pos.y, p: pos.p };
+            lastRawPointerPos = { x: pos.x, y: pos.y, p: pos.p };
             const point = pos.p < 0.999 ? { x: pos.x, y: pos.y, p: Number(pos.p.toFixed(3)) } : { x: pos.x, y: pos.y };
             state.straightLineOrigin = e.shiftKey ? { ...point } : null;
             state.currentStrokeForRecording = {
@@ -453,6 +614,11 @@
         const state = App.state;
         const { canvas } = App.dom;
         const ctx = App.ctx;
+        if (e.pointerType !== 'touch') {
+            lastCanvasPointer.clientX = e.clientX;
+            lastCanvasPointer.clientY = e.clientY;
+            lastCanvasPointer.inside = true;
+        }
         if (App.viewport?.isPanModeActive()) {
             hideCustomCursor();
             return;
@@ -477,9 +643,28 @@
             if (e.pointerType !== 'touch') {
                 updateCustomCursor(e.clientX, e.clientY, state.currentBrushSize * pos.p);
             }
-            const point = pos.p < 0.999 ? { x: pos.x, y: pos.y, p: Number(pos.p.toFixed(3)) } : { x: pos.x, y: pos.y };
+            lastRawPointerPos = { x: pos.x, y: pos.y, p: pos.p };
+            const isStraight = Boolean(e.shiftKey || state.straightLineOrigin);
+            const smoothPct = isStraight ? 0 : Math.max(0, Math.min(100, state.brushSmoothing || 0));
 
-            if (e.shiftKey || state.straightLineOrigin) {
+            let drawPos = pos;
+            if (smoothPct > 0 && smoothPos) {
+                const alpha = 1 - (smoothPct / 100) * 0.86;
+                smoothPos = {
+                    x: smoothPos.x + (pos.x - smoothPos.x) * alpha,
+                    y: smoothPos.y + (pos.y - smoothPos.y) * alpha,
+                    p: smoothPos.p + (pos.p - smoothPos.p) * Math.min(1, alpha * 1.25)
+                };
+                drawPos = smoothPos;
+            } else {
+                smoothPos = { x: pos.x, y: pos.y, p: pos.p };
+            }
+
+            const point = drawPos.p < 0.999
+                ? { x: Number(drawPos.x.toFixed(2)), y: Number(drawPos.y.toFixed(2)), p: Number(drawPos.p.toFixed(3)) }
+                : { x: Number(drawPos.x.toFixed(2)), y: Number(drawPos.y.toFixed(2)) };
+
+            if (isStraight) {
                 if (!state.straightLineOrigin && state.currentStrokeForRecording?.points?.length) {
                     state.straightLineOrigin = state.currentStrokeForRecording.points[0];
                 }
@@ -505,21 +690,31 @@
                 ctx.lineTo(point.x, point.y);
                 ctx.stroke();
                 ctx.restore();
+                state.lastX = drawPos.x;
+                state.lastY = drawPos.y;
             } else {
-                if (state.currentStrokeForRecording) {
-                    state.currentStrokeForRecording.points.push(point);
+                const minDist = smoothPct > 0 ? (1.2 + (smoothPct / 100) * 2.8) : 0;
+                const moveDist = Math.hypot(drawPos.x - state.lastX, drawPos.y - state.lastY);
+                if (moveDist >= minDist) {
+                    if (state.currentStrokeForRecording) {
+                        state.currentStrokeForRecording.points.push(point);
+                    }
+                    if ((state.brushFillMode || 'stroke') !== 'stroke') {
+                        drawBrushFillLivePreview(ctx, state.currentStrokeForRecording);
+                    } else {
+                        ctx.strokeStyle = state.currentColor;
+                        ctx.lineCap = 'round';
+                        ctx.lineJoin = 'round';
+                        ctx.lineWidth = Math.max(1, state.currentBrushSize * drawPos.p);
+                        ctx.beginPath();
+                        ctx.moveTo(state.lastX, state.lastY);
+                        ctx.lineTo(drawPos.x, drawPos.y);
+                        ctx.stroke();
+                    }
+                    state.lastX = drawPos.x;
+                    state.lastY = drawPos.y;
                 }
-                ctx.strokeStyle = state.currentColor;
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-                ctx.lineWidth = Math.max(1, state.currentBrushSize * pos.p);
-                ctx.beginPath();
-                ctx.moveTo(state.lastX, state.lastY);
-                ctx.lineTo(pos.x, pos.y);
-                ctx.stroke();
             }
-            state.lastX = pos.x;
-            state.lastY = pos.y;
         } else if (state.isErasing && state.currentTool === 'eraser' && activeLayer && isTrackedPointer) {
             if (e.pointerType !== 'touch') {
                 updateCustomCursor(e.clientX, e.clientY, state.eraserRadius * 2);
@@ -564,7 +759,32 @@
 
         if (state.isDrawing && state.currentTool === 'brush') {
             state.isDrawing = false;
+            // Gentle catch-up to final cursor position when stabilizer lagged behind
+            if (state.currentStrokeForRecording && !state.straightLineOrigin && (state.brushSmoothing || 0) > 0 && lastRawPointerPos) {
+                const pts = state.currentStrokeForRecording.points;
+                const lastPt = pts[pts.length - 1];
+                if (lastPt && Math.hypot(lastRawPointerPos.x - lastPt.x, lastRawPointerPos.y - lastPt.y) > 1.5) {
+                    const catchX = lastPt.x + (lastRawPointerPos.x - lastPt.x) * 0.65;
+                    const catchY = lastPt.y + (lastRawPointerPos.y - lastPt.y) * 0.65;
+                    pts.push(
+                        lastRawPointerPos.p < 0.999
+                            ? { x: Number(catchX.toFixed(2)), y: Number(catchY.toFixed(2)), p: Number(lastRawPointerPos.p.toFixed(3)) }
+                            : { x: Number(catchX.toFixed(2)), y: Number(catchY.toFixed(2)) }
+                    );
+                }
+            }
+            smoothPos = null;
+            lastRawPointerPos = null;
             if (state.currentStrokeForRecording && state.currentStrokeForRecording.points.length > 1) {
+                const mode = state.brushFillMode || 'stroke';
+                applyFillMetadataToStroke(
+                    state.currentStrokeForRecording,
+                    mode,
+                    state.brushFillColor,
+                    state.brushFillAlpha,
+                    state.brushFillInverted,
+                    false
+                );
                 const beforeState = { layerHistory: App.utils.deepCopy(activeLayer.layerHistory) };
                 activeLayer.layerHistory.push(state.currentStrokeForRecording);
                 const afterState = { layerHistory: App.utils.deepCopy(activeLayer.layerHistory) };
@@ -616,6 +836,8 @@
     App.drawing = {
         updateCustomCursor,
         hideCustomCursor,
+        setCanvasPointerOutside,
+        restoreCustomCursorIfInside,
         renderRecentColors,
         renderColorPalette,
         toggleColorPalette,
@@ -632,6 +854,8 @@
         startDrawing,
         handlePointerMove,
         stopDrawing,
-        clearActiveLayer
+        clearActiveLayer,
+        syncBrushFillUI,
+        applyFillMetadataToStroke
     };
 })(window.DrawApp = window.DrawApp || {});

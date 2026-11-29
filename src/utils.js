@@ -41,7 +41,13 @@
 
     function hasDrawableStrokes() {
         return App.state.layers.some(
-            (l) => l.layerHistory && l.layerHistory.some((stroke) => stroke.points && stroke.points.length > 1)
+            (l) => l.layerHistory && l.layerHistory.some((stroke) => stroke && stroke.points && stroke.points.length > 1)
+        );
+    }
+
+    function hasVisibleDrawableStrokes() {
+        return App.state.layers.some(
+            (l) => l && l.isVisible && l.layerHistory && l.layerHistory.some((stroke) => stroke && stroke.points && stroke.points.length > 1)
         );
     }
 
@@ -83,6 +89,7 @@
         pointSegmentDistanceSquared,
         sanitizeFilename,
         hasDrawableStrokes,
+        hasVisibleDrawableStrokes,
         updateResolutionDisplay,
         updateDrawingNameDisplay,
         updateBrushPreviewDot,

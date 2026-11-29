@@ -1,6 +1,6 @@
 # Boilboard — Sketch Animation Studio
 
-A **100% offline, zero-build** client-side sketch animation studio for hand-drawn **line-boil** art, stylized media FX, **40 prepared vector shapes**, reference image tracing, vector path editing, per-layer traveling **FX Runner** trails, multi-layer compositing, and 7-format offline animation export.
+A **100% offline, zero-build** client-side sketch animation studio for hand-drawn **line-boil** art, **SVG-to-boil vector import**, per-layer **Loop Motion** transforms, stylized media FX, **40 prepared vector shapes**, reference image tracing, vector path editing, per-layer traveling **FX Runner** trails, multi-layer compositing, one-click embeddable SVG copy, and 8-format offline animation export.
 
 Open [`index.html`](index.html) directly in any modern browser—no build tools, servers, or external dependencies required.
 
@@ -81,14 +81,29 @@ Boilboard adapts from cozy hand-painted illustration to electric retro motion gr
 
 ---
 
+## 43 Stylized Art Styles Gallery
+
+Explore **43 stylized art styles** across **5 genres**—each paired with a reference artwork, a 3-layer traced **Boilboard** animated render, and a downloadable `.drawapp` project in [`examples/style-catalog/`](examples/style-catalog/):
+
+- **Interactive Offline Studio Gallery:** Open [`docs/style-gallery/index.html`](docs/style-gallery/index.html) for live search, genre filters, instant Animated GIF / Static PNG switching, and full 3-layer parameter recipes.
+- **GitHub Markdown Gallery:** Browse all 43 styles inline in [`docs/style-gallery/CATALOG_GALLERY.md`](docs/style-gallery/CATALOG_GALLERY.md).
+
+| Traditional Media | Printmaking | Animation & Motion | Comics & Editorial | Game Shaders & Digital |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/style-gallery/renders/01-sumi-e.gif" alt="Sumi-e Boilboard render" width="165"> | <img src="docs/style-gallery/renders/08-ukiyo-e.gif" alt="Ukiyo-e Boilboard render" width="165"> | <img src="docs/style-gallery/renders/19-spider-verse.gif" alt="Spider-Verse Halftone Boilboard render" width="165"> | <img src="docs/style-gallery/renders/26-art-nouveau.gif" alt="Art Nouveau Boilboard render" width="165"> | <img src="docs/style-gallery/renders/41-synthwave-outrun.gif" alt="Synthwave Outrun Boilboard render" width="165"> |
+| **Sumi-e**<br>[`01-sumi-e.drawapp`](examples/style-catalog/01-sumi-e.drawapp) | **Ukiyo-e**<br>[`08-ukiyo-e.drawapp`](examples/style-catalog/08-ukiyo-e.drawapp) | **Spider-Verse**<br>[`19-spider-verse.drawapp`](examples/style-catalog/19-spider-verse.drawapp) | **Art Nouveau**<br>[`26-art-nouveau.drawapp`](examples/style-catalog/26-art-nouveau.drawapp) | **Synthwave**<br>[`41-synthwave-outrun.drawapp`](examples/style-catalog/41-synthwave-outrun.drawapp) |
+
+---
+
 ## Feature Summary
 
-- **Drawing, Shape & Color Tools** — Smooth freehand **Brush** (`B`) with stylus pressure (`Pen`) and `Shift` straight-line drawing, **Shape Tool** (`U`) with 40 prepared shapes across 4 categories, **Eraser** (`E`), **Eyedropper** (`I`), **Hand** pan (`H`), 12-color quick rail + 72-color palette flyout (`Studio`, `Neon`, `Pastel`, `Ink`, plus custom pinned swatches).
+- **Drawing, Stabilizer, Shapes & Color Tools** — Smooth freehand **Brush** (`B`) with live **Stroke Stabilizer (`Smooth 0–100%`)**, per-point stylus pressure (`Pen` in both plain & smooth-curve styles), and `Shift` straight-line drawing; **Shape Tool** (`U`) with 40 prepared shapes across 4 categories; **Eraser** (`E`), **Eyedropper** (`I`), **Hand** pan (`H`), and 72-color palette flyout + custom pinned swatches.
+- **SVG Import → Boiling Editable Strokes** — Upload, drag-and-drop, or paste (`Ctrl+V`) `.svg` artwork from Figma, Illustrator, Excalidraw, or icon libraries; sanitizes markup, splits compound subpaths, preserves `<g>` transforms & colors, fits to canvas, and imports into a single layer or split by color/group as editable Boilboard paths.
+- **Per-Layer Loop Motion & FX Runner** — Add seamless loopable layer transforms (**Float/Bob**, **Sway**, **Pulse**, **Spin**, **Orbit/Drift**) with phase offset, cycles, and pivot control alongside **FX Runner** trails—working identically across live preview and all raster & vector exports.
 - **Stylized Media & Texture FX** — 9 curated presets (`Ink Pen`, `Chisel Marker`, `Charcoal`, `Watercolor`, `Stipple`, `Scratchy Etch`, `Neon Glow`, `VHS Glitch`, `Wild Splatter`) powered by smooth curve joins, end taper, chisel nib, paper grain, line breakup, ink splatter, neon glow, chromatic RGB split, watercolor glaze, stipple dotwork, and tapered pointy caps.
-- **Per-Layer FX Runner** — Animates style FX racing along stroke paths (`Start → End`, `End → Start`, `Ping-Pong ⇄`, `Center → Out`), `Hide / Plain / Fade` off-styles, loop spacing, stroke stagger, and per-redraw randomization—independently configurable per layer and saved with presets.
 - **Path Editor (`P`)** — Node move/add/delete/connect, inline selected-path **Color** & **Size** (`1–50px`) editing, arc-length **Density** resampling, 8-handle resize + rotation gizmo, Flip H/V, Rotate 90°, Duplicate (`Ctrl+D`), and hover-reveal dimming.
 - **Spacious Multi-Layer Studio & Reference Tracing** — Resizable Layers card with drag-to-reorder handles, **Solo Layer** isolation toggle, ordered `Ctrl`/`Shift` multi-selection with **Merge** & **Split**, inline expandable opacity sliders, and a non-exported Reference Image tracing overlay.
-- **Offline Persistence & 7-Format Export** — Automatic local draft autosave, portable `.drawapp` project files, and offline export to **PNG Frames (ZIP)**, **WebM**, **MP4**, **GIF**, **APNG**, **Animated SVG**, and **Sprite Sheet** with optional transparent background (`Alpha`) and layer scope control (`Visible Layers`, `Selected Layer`, `Split by Layer`, `All (+Hidden)`).
+- **Creator & Game-Dev Offline Export** — One-click **Copy Embeddable SVG** (scoped CSS keyframes + path-batched optimization), portable `.drawapp` autosave/projects, and offline export to **PNG Frames (ZIP)**, **WebM**, **MP4**, **GIF**, **APNG**, **Optimized Animated SVG** (with size guard), **Sprite Sheet (.png)**, and **Sprite Sheet + JSON (.zip)** (Aseprite/TexturePacker-compatible atlas for Godot, Unity & Phaser).
 
 ---
 
@@ -99,8 +114,8 @@ Boilboard adapts from cozy hand-painted illustration to electric retro motion gr
    git clone https://github.com/kpdvdamvs/boilboard.git
    cd boilboard
    ```
-2. Open **`index.html`** directly in Chrome, Edge, Firefox, or Safari.
-3. *(Optional)* Click **Load** in the top bar and open any file in [`examples/`](examples/) to explore the live multi-layer showcase animations.
+2. Open **`index.html`** directly in Chrome 99+, Edge 99+, Firefox 112+, or Safari 15.4+.
+3. *(Optional)* Click **Load .drawapp** right in the startup dialog (or **Load** in the top bar) and open any file in [`examples/`](examples/) to explore the live multi-layer showcase animations.
 
 ---
 
@@ -109,14 +124,18 @@ Boilboard adapts from cozy hand-painted illustration to electric retro motion gr
 | Action | Shortcut |
 | :--- | :--- |
 | Brush / Eraser / Path Editor / Hand / Eyedropper / Shapes | `B` / `E` / `P` / `H` / `I` / `U` |
-| Decrease / Increase Brush, Shape, or Eraser size | `[` / `]` |
+| Decrease / Increase active tool size (Brush, Shape, or Eraser) | `[` / `]` |
 | Straight line (Brush) / Lock 1:1 or 15° snap (Shapes) | `Shift` + Drag |
 | Draw shape from center | `Alt` + Drag |
+| Multi-select layers for Merge | `Ctrl` + Click / `Shift` + Click |
 | Play / Stop animation | `Enter` |
-| Pan / Zoom / Reset view | `Space` + Drag / `Ctrl` + Scroll / `Ctrl+0` |
+| Pan / Zoom / Reset view | `Space` + Drag / `Middle` Drag / `Ctrl` + Scroll / `Ctrl+0` |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` |
-| Duplicate selected path (Path Editor) | `Ctrl+D` |
-| Delete selected node or path | `Del` / `Backspace` |
+| Path Editor: Resize from center / Free corner or 15° rotate | `Alt` + Handle / `Shift` + Handle |
+| Path Editor: Move whole stroke from node / Insert node | `Shift` + Node / `Double-Click` connector |
+| Path Editor: Nudge selected node or path | `↑↓←→` (`Shift` for 10px) |
+| Path Editor: Duplicate / Delete / Finish Connect chain | `Ctrl+D` / `Del` or `Backspace` / `Enter`, `Dbl-Click`, or `Right-Click` |
+| Reference Edit mode: Nudge / Snap 15° / Free center / Exit | `↑↓←→` / `Shift` + Rotate / `Alt` + Drag / `Esc` or `Enter` |
 | Cancel active drag or close popover/modal | `Esc` |
 | Help & Shortcuts modal | `?` |
 
@@ -145,6 +164,7 @@ Boilboard adapts from cozy hand-painted illustration to electric retro motion gr
 │   ├── utils.js        # Seeded PRNG & helpers
 │   └── main.js         # App initialization, splitter persistence & event bindings
 ├── lib/                # Vendored offline libraries (JSZip, gif.js)
-├── examples/           # Ready-to-load .drawapp showcase animation projects
-└── docs/media/         # Canvas-design philosophy, artwork, studio screenshots & GIF demos
+├── examples/           # Ready-to-load .drawapp showcase & 43-style catalog projects
+├── docs/media/         # Canvas-design philosophy, artwork, studio screenshots & GIF demos
+└── docs/style-gallery/ # Offline 43-Style Gallery UI, Markdown catalog, refs & renders
 ```

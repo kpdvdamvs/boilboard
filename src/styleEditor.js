@@ -48,7 +48,20 @@
             { prop: 'glow', range: d.glowRangeInput, number: d.glowInput, isInt: true, fallback: 0 },
             { prop: 'chromatic', range: d.chromaticRangeInput, number: d.chromaticInput, isInt: true, fallback: 0 },
             { prop: 'wash', range: d.washRangeInput, number: d.washInput, isInt: true, fallback: 0 },
-            { prop: 'stipple', range: d.stippleRangeInput, number: d.stippleInput, isInt: true, fallback: 0 }
+            { prop: 'stipple', range: d.stippleRangeInput, number: d.stippleInput, isInt: true, fallback: 0 },
+            { prop: 'patternSpacing', range: d.patternSpacingRangeInput, number: d.patternSpacingInput, isInt: true, fallback: 10 },
+            { prop: 'patternAngle', range: d.patternAngleRangeInput, number: d.patternAngleInput, isInt: true, fallback: 45 },
+            { prop: 'patternSize', range: d.patternSizeRangeInput, number: d.patternSizeInput, isInt: true, fallback: 48 },
+            { prop: 'patternBaseTint', range: d.patternBaseTintRangeInput, number: d.patternBaseTintInput, isInt: true, fallback: 0 },
+            { prop: 'fillOffsetX', range: d.fillOffsetXRangeInput, number: d.fillOffsetXInput, isInt: true, fallback: 0 },
+            { prop: 'fillOffsetY', range: d.fillOffsetYRangeInput, number: d.fillOffsetYInput, isInt: true, fallback: 0 },
+            { prop: 'cutoutWidth', range: d.cutoutWidthRangeInput, number: d.cutoutWidthInput, isInt: true, fallback: 0 },
+            { prop: 'shadowX', range: d.shadowXRangeInput, number: d.shadowXInput, isInt: true, fallback: 0 },
+            { prop: 'shadowY', range: d.shadowYRangeInput, number: d.shadowYInput, isInt: true, fallback: 0 },
+            { prop: 'shadowBlur', range: d.shadowBlurRangeInput, number: d.shadowBlurInput, isInt: true, fallback: 0 },
+            { prop: 'shadowAlpha', range: d.shadowAlphaRangeInput, number: d.shadowAlphaInput, decimals: 2, fallback: 0.35 },
+            { prop: 'pixelSize', range: d.pixelSizeRangeInput, number: d.pixelSizeInput, isInt: true, fallback: 1 },
+            { prop: 'ditherThreshold', range: d.ditherThresholdRangeInput, number: d.ditherThresholdInput, isInt: true, fallback: 128 }
         ];
     }
 
@@ -76,8 +89,48 @@
 
     const paramResetEntries = [];
 
+    const LAYER_MOTION_DEFAULTS = App.constants?.LAYER_MOTION_DEFAULTS || {
+        preset: 'none',
+        amount: 14,
+        phase: 0,
+        pivot: 'layer',
+        cycles: 1,
+        reverse: false
+    };
+
+    const VALID_MOTION_PRESETS = new Set(['none', 'float', 'sway', 'pulse', 'spin', 'orbit']);
+    const VALID_MOTION_PIVOTS = new Set(['layer', 'bottom', 'canvas']);
+
     function getDefaultFxRunner() {
         return { ...FX_RUNNER_DEFAULTS };
+    }
+
+    function getDefaultLayerMotion() {
+        return { ...LAYER_MOTION_DEFAULTS };
+    }
+
+    function normalizeLayerMotion(raw) {
+        const base = getDefaultLayerMotion();
+        if (!raw || typeof raw !== 'object') return base;
+        const preset = VALID_MOTION_PRESETS.has(raw.preset) ? raw.preset : base.preset;
+        const pivot = VALID_MOTION_PIVOTS.has(raw.pivot) ? raw.pivot : base.pivot;
+        const amount = typeof raw.amount === 'number' && !isNaN(raw.amount)
+            ? Math.max(1, Math.min(80, raw.amount))
+            : base.amount;
+        const phase = typeof raw.phase === 'number' && !isNaN(raw.phase)
+            ? Math.max(0, Math.min(360, raw.phase))
+            : base.phase;
+        const cycles = typeof raw.cycles === 'number' && !isNaN(raw.cycles)
+            ? Math.max(1, Math.min(4, Math.round(raw.cycles)))
+            : base.cycles;
+        return {
+            preset,
+            amount,
+            phase,
+            pivot,
+            cycles,
+            reverse: Boolean(raw.reverse)
+        };
     }
 
     function normalizeFxRunner(raw) {
@@ -112,6 +165,40 @@
         clean.lineCap = src.lineCap ?? 'round';
         clean.smoothCurve = Boolean(src.smoothCurve);
         clean.fxRunner = normalizeFxRunner(src.fxRunner);
+        clean.motion = normalizeLayerMotion(src.motion);
+
+        // Fill & Pattern (Phase 1 / 3)
+        const validPatterns = new Set(['solid', 'halftone', 'hatch', 'crosshatch']);
+        clean.fillPattern = validPatterns.has(src.fillPattern) ? src.fillPattern : 'solid';
+        clean.fillOffsetX = Math.max(-24, Math.min(24, Math.round(Number(src.fillOffsetX) || 0)));
+        clean.fillOffsetY = Math.max(-24, Math.min(24, Math.round(Number(src.fillOffsetY) || 0)));
+        clean.patternSpacing = Math.max(4, Math.min(28, Math.round(Number(src.patternSpacing ?? 10) || 10)));
+        clean.patternAngle = Math.max(0, Math.min(180, Math.round(Number(src.patternAngle ?? 45) || 0)));
+        clean.patternSize = Math.max(15, Math.min(95, Math.round(Number(src.patternSize ?? 48) || 48)));
+        clean.patternBaseTint = Math.max(0, Math.min(100, Math.round(Number(src.patternBaseTint ?? 0) || 0)));
+        clean.patternShimmer = Boolean(src.patternShimmer);
+
+        // Print Misregistration / Custom Chromatic (Phase 3)
+        const cleanHex = (c, fb) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim()) ? c.trim().toLowerCase() : fb);
+        clean.chromaticColorA = cleanHex(src.chromaticColorA, '#ff2457');
+        clean.chromaticColorB = cleanHex(src.chromaticColorB, '#00e5ff');
+        clean.chromaticPrintMode = Boolean(src.chromaticPrintMode);
+
+        // Cutout Rim & Drop Shadow (Phase 2)
+        clean.cutoutWidth = Math.max(0, Math.min(24, Math.round(Number(src.cutoutWidth) || 0)));
+        clean.cutoutColor = cleanHex(src.cutoutColor, '#ffffff');
+        clean.shadowX = Math.max(-30, Math.min(30, Math.round(Number(src.shadowX) || 0)));
+        clean.shadowY = Math.max(-30, Math.min(30, Math.round(Number(src.shadowY) || 0)));
+        clean.shadowBlur = Math.max(0, Math.min(30, Math.round(Number(src.shadowBlur) || 0)));
+        clean.shadowColor = cleanHex(src.shadowColor, '#000000');
+        const rawShadowA = typeof src.shadowAlpha === 'number' && !isNaN(src.shadowAlpha) ? src.shadowAlpha : 0.35;
+        clean.shadowAlpha = Number(Math.max(0, Math.min(1, rawShadowA)).toFixed(2));
+
+        // Retro / 4x4 Bayer Dither & Pixel Snap (Phase 3)
+        clean.pixelSize = Math.max(1, Math.min(12, Math.round(Number(src.pixelSize ?? 1) || 1)));
+        clean.bayerDither = Boolean(src.bayerDither);
+        clean.ditherMono = Boolean(src.ditherMono);
+        clean.ditherThreshold = Math.max(16, Math.min(240, Math.round(Number(src.ditherThreshold ?? 128) || 128)));
         return clean;
     }
 
@@ -161,6 +248,11 @@
             } else {
                 layer.style.fxRunner = normalizeFxRunner(layer.style.fxRunner);
             }
+            if (!layer.style.motion || typeof layer.style.motion !== 'object') {
+                layer.style.motion = getDefaultLayerMotion();
+            } else {
+                layer.style.motion = normalizeLayerMotion(layer.style.motion);
+            }
         }
         return layer.style;
     }
@@ -183,10 +275,22 @@
     function ensureAllCustomDefaults() {
         App.sketchStyles.forEach((s) => {
             if (!s.fxRunner) s.fxRunner = getDefaultFxRunner();
+            if (!s.motion) s.motion = getDefaultLayerMotion();
             if (s.fidelity === undefined) s.fidelity = 100;
             if (s.pathRandomness === undefined) s.pathRandomness = 0;
             ensureCustomDefaults(s);
         });
+    }
+
+    function layerMotionMatches(a, b) {
+        const ma = normalizeLayerMotion(a);
+        const mb = normalizeLayerMotion(b);
+        return ma.preset === mb.preset
+            && ma.amount === mb.amount
+            && ma.phase === mb.phase
+            && ma.pivot === mb.pivot
+            && ma.cycles === mb.cycles
+            && ma.reverse === mb.reverse;
     }
 
     function fxRunnerMatches(a, b) {
@@ -213,7 +317,22 @@
         }
         if ((a.lineCap ?? 'round') !== (b.lineCap ?? 'round')) return false;
         if (Boolean(a.smoothCurve) !== Boolean(b.smoothCurve)) return false;
+        if ((a.fillPattern ?? 'solid') !== (b.fillPattern ?? 'solid')) return false;
+        if ((a.fillOffsetX ?? 0) !== (b.fillOffsetX ?? 0) || (a.fillOffsetY ?? 0) !== (b.fillOffsetY ?? 0)) return false;
+        if ((a.patternSpacing ?? 10) !== (b.patternSpacing ?? 10) || (a.patternAngle ?? 45) !== (b.patternAngle ?? 45)) return false;
+        if ((a.patternSize ?? 48) !== (b.patternSize ?? 48) || (a.patternBaseTint ?? 0) !== (b.patternBaseTint ?? 0)) return false;
+        if (Boolean(a.patternShimmer) !== Boolean(b.patternShimmer)) return false;
+        if ((a.chromaticColorA || '#ff2457').toLowerCase() !== (b.chromaticColorA || '#ff2457').toLowerCase()) return false;
+        if ((a.chromaticColorB || '#00e5ff').toLowerCase() !== (b.chromaticColorB || '#00e5ff').toLowerCase()) return false;
+        if (Boolean(a.chromaticPrintMode) !== Boolean(b.chromaticPrintMode)) return false;
+        if ((a.cutoutWidth ?? 0) !== (b.cutoutWidth ?? 0) || (a.cutoutColor || '#ffffff').toLowerCase() !== (b.cutoutColor || '#ffffff').toLowerCase()) return false;
+        if ((a.shadowX ?? 0) !== (b.shadowX ?? 0) || (a.shadowY ?? 0) !== (b.shadowY ?? 0) || (a.shadowBlur ?? 0) !== (b.shadowBlur ?? 0)) return false;
+        if ((a.shadowColor || '#000000').toLowerCase() !== (b.shadowColor || '#000000').toLowerCase()) return false;
+        if (Math.abs((a.shadowAlpha ?? 0.35) - (b.shadowAlpha ?? 0.35)) >= 0.01) return false;
+        if ((a.pixelSize ?? 1) !== (b.pixelSize ?? 1) || Boolean(a.bayerDither) !== Boolean(b.bayerDither) || Boolean(a.ditherMono) !== Boolean(b.ditherMono)) return false;
+        if ((a.ditherThreshold ?? 128) !== (b.ditherThreshold ?? 128)) return false;
         if (!fxRunnerMatches(a.fxRunner, b.fxRunner)) return false;
+        if (!layerMotionMatches(a.motion, b.motion)) return false;
         return true;
     }
 
@@ -244,6 +363,7 @@
         if (App.layers?.refreshLayerMetaBadges) {
             App.layers.refreshLayerMetaBadges();
         }
+        syncExtraStyleControlsUI();
         App.animation.refreshStylePreviewIfActive();
         if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
     }
@@ -259,6 +379,7 @@
             const btn = createParamResetButton(`Reset ${config.prop} to preset default`, () => {
                 const layer = App.layers.getActiveLayer();
                 if (!layer) return;
+                const beforeState = captureLayerStyleSnapshot(layer);
                 const style = ensureLayerStyle(layer);
                 const basePreset = normalizeStyleValues(getBasePresetForLayer(layer));
                 const defVal = basePreset[config.prop] ?? config.fallback ?? 0;
@@ -269,6 +390,7 @@
                 if (config.prop === 'rotationVarMin' && defVal > style.rotationVarMax) style.rotationVarMax = defVal;
                 if (config.prop === 'rotationVarMax' && defVal < style.rotationVarMin) style.rotationVarMin = defVal;
                 style[config.prop] = formatParamValue(config, parseFloat(defVal));
+                commitLayerStyleHistory(layer, beforeState);
                 displayActiveLayerStyle();
                 onActiveLayerStyleMutated();
             });
@@ -296,8 +418,10 @@
             const btn = createParamResetButton('Reset line cap to preset default', () => {
                 const layer = App.layers.getActiveLayer();
                 if (!layer) return;
+                const beforeState = captureLayerStyleSnapshot(layer);
                 const style = ensureLayerStyle(layer);
                 style.lineCap = getBasePresetForLayer(layer).lineCap ?? 'round';
+                commitLayerStyleHistory(layer, beforeState);
                 displayActiveLayerStyle();
                 onActiveLayerStyleMutated();
             });
@@ -323,7 +447,9 @@
                 const btn = createParamResetButton('Reset smooth joins to preset default', () => {
                     const layer = App.layers.getActiveLayer();
                     if (!layer) return;
+                    const beforeState = captureLayerStyleSnapshot(layer);
                     ensureLayerStyle(layer).smoothCurve = Boolean(getBasePresetForLayer(layer).smoothCurve);
+                    commitLayerStyleHistory(layer, beforeState);
                     displayActiveLayerStyle();
                     onActiveLayerStyleMutated();
                 });
@@ -375,10 +501,13 @@
             const btn = createParamResetButton(`Reset ${spec.label} to preset default`, () => {
                 const layer = App.layers.getActiveLayer();
                 if (!layer) return;
+                const beforeState = captureLayerStyleSnapshot(layer);
                 const defFx = normalizeFxRunner(getBasePresetForLayer(layer).fxRunner);
-                spec.range.value = defFx[spec.key];
-                spec.range.dispatchEvent(new Event('input'));
-                updateParamResetButtons();
+                const style = ensureLayerStyle(layer);
+                style.fxRunner[spec.key] = defFx[spec.key];
+                commitLayerStyleHistory(layer, beforeState);
+                syncFxRunnerUI();
+                onActiveLayerStyleMutated();
             });
             container.appendChild(btn);
             paramResetEntries.push({
@@ -395,12 +524,52 @@
         });
     }
 
+    function syncCanvasTextureUI() {
+        const d = App.dom;
+        const tex = App.state.canvasTexture || { type: 'none', intensity: 35 };
+        if (d.canvasTextureSelect) d.canvasTextureSelect.value = tex.type || 'none';
+        if (d.canvasTextureIntensityRow) {
+            d.canvasTextureIntensityRow.style.display = tex.type && tex.type !== 'none' ? '' : 'none';
+        }
+        if (d.canvasTextureIntensityInput) d.canvasTextureIntensityInput.value = String(tex.intensity ?? 35);
+        if (d.canvasTextureIntensityNumberInput) d.canvasTextureIntensityNumberInput.value = String(tex.intensity ?? 35);
+    }
+
     function updateTimelineSummary() {
         const el = App.dom.timelineSummaryReadout;
         if (!el) return;
         const fps = App.state.currentAnimationFPS || 6;
         const frames = App.state.loopFrames || 4;
-        el.textContent = `${fps} FPS · ${frames}f`;
+        const texType = App.state.canvasTexture?.type || 'none';
+        const texLabels = { washi: 'Washi', watercolor: 'Paper', newsprint: 'Newsprint', scanlines: 'CRT' };
+        el.textContent = texLabels[texType]
+            ? `${fps} FPS · ${frames}f · ${texLabels[texType]}`
+            : `${fps} FPS · ${frames}f`;
+    }
+
+    function syncExtraStyleControlsUI(styleOverride = null) {
+        const d = App.dom;
+        const curStyle = styleOverride || getActiveLayerStyle();
+        if (d.chromaticOptionsRow) d.chromaticOptionsRow.style.display = (curStyle.chromatic ?? 0) > 0 ? 'flex' : 'none';
+        if (d.chromaticColorAInput) d.chromaticColorAInput.value = curStyle.chromaticColorA || '#ff2457';
+        if (d.chromaticColorBInput) d.chromaticColorBInput.value = curStyle.chromaticColorB || '#00e5ff';
+        if (d.chromaticPrintModeInput) d.chromaticPrintModeInput.checked = Boolean(curStyle.chromaticPrintMode);
+        if (d.fillPatternSelect) d.fillPatternSelect.value = curStyle.fillPattern || 'solid';
+        if (d.patternShimmerInput) d.patternShimmerInput.checked = Boolean(curStyle.patternShimmer);
+        if (d.cutoutColorInput) d.cutoutColorInput.value = curStyle.cutoutColor || '#ffffff';
+        if (d.shadowColorInput) d.shadowColorInput.value = curStyle.shadowColor || '#000000';
+        if (d.bayerDitherInput) d.bayerDitherInput.checked = Boolean(curStyle.bayerDither);
+        if (d.ditherMonoInput) d.ditherMonoInput.checked = Boolean(curStyle.ditherMono);
+        if (d.fillPatternActiveDot) {
+            d.fillPatternActiveDot.classList.toggle('is-active', (curStyle.fillPattern || 'solid') !== 'solid' || (curStyle.fillOffsetX ?? 0) !== 0 || (curStyle.fillOffsetY ?? 0) !== 0);
+        }
+        if (d.cutoutShadowActiveDot) {
+            const hasCS = (curStyle.cutoutWidth ?? 0) > 0 || ((curStyle.shadowAlpha ?? 0.35) > 0.01 && ((curStyle.shadowBlur ?? 0) > 0 || (curStyle.shadowX ?? 0) !== 0 || (curStyle.shadowY ?? 0) !== 0));
+            d.cutoutShadowActiveDot.classList.toggle('is-active', hasCS);
+        }
+        if (d.retroDitherActiveDot) {
+            d.retroDitherActiveDot.classList.toggle('is-active', (curStyle.pixelSize ?? 1) > 1 || Boolean(curStyle.bayerDither));
+        }
     }
 
     function updateLayerStyleHeader() {
@@ -448,6 +617,45 @@
         updateParamResetButtons();
     }
 
+    function syncLayerMotionUI() {
+        const d = App.dom;
+        const style = getActiveLayerStyle();
+        const m = normalizeLayerMotion(style.motion);
+        const active = m.preset !== 'none';
+        if (d.layerMotionPresetSelect) d.layerMotionPresetSelect.value = m.preset;
+        if (d.layerMotionCard) d.layerMotionCard.classList.toggle('is-enabled', active);
+        if (d.layerMotionOptions) {
+            d.layerMotionOptions.dataset.open = String(active);
+            d.layerMotionOptions.setAttribute('aria-hidden', String(!active));
+        }
+        if (d.layerMotionAmountLabel) {
+            const labelMap = {
+                float: 'Distance px',
+                sway: 'Angle °',
+                pulse: 'Scale %',
+                spin: 'Amount',
+                orbit: 'Radius px'
+            };
+            d.layerMotionAmountLabel.textContent = labelMap[m.preset] || 'Amount';
+        }
+        if (d.layerMotionAmountRow) {
+            d.layerMotionAmountRow.style.display = m.preset === 'spin' ? 'none' : '';
+        }
+        if (d.layerMotionAmountInput) d.layerMotionAmountInput.value = m.amount;
+        if (d.layerMotionAmountNumberInput) d.layerMotionAmountNumberInput.value = m.amount;
+        if (d.layerMotionPhaseInput) d.layerMotionPhaseInput.value = m.phase;
+        if (d.layerMotionPhaseNumberInput) d.layerMotionPhaseNumberInput.value = m.phase;
+        if (d.layerMotionCyclesInput) d.layerMotionCyclesInput.value = m.cycles;
+        if (d.layerMotionCyclesNumberInput) d.layerMotionCyclesNumberInput.value = m.cycles;
+        if (d.layerMotionPivotSelect) d.layerMotionPivotSelect.value = m.pivot;
+        if (d.layerMotionReverseRow) {
+            const showRev = m.preset === 'spin' || m.preset === 'orbit' || m.preset === 'sway';
+            d.layerMotionReverseRow.style.display = showRev ? '' : 'none';
+        }
+        if (d.layerMotionReverseInput) d.layerMotionReverseInput.checked = Boolean(m.reverse);
+        updateParamResetButtons();
+    }
+
     function updateParamResetButtons(globallyDisabled = false) {
         const animLocked = globallyDisabled || App.state.isAnimating;
         paramResetEntries.forEach(({ btn, isDefault, isExtraLocked }) => {
@@ -477,11 +685,56 @@
             : `Update custom preset "${preset.name}" with this layer's current values`;
     }
 
-    function applyStyleParamChange(config, rawValue) {
+    let pendingStyleHistorySession = null;
+
+    function captureLayerStyleSnapshot(layer) {
+        if (!layer) return null;
+        return {
+            styleName: layer.styleName,
+            style: App.utils.deepCopy(ensureLayerStyle(layer))
+        };
+    }
+
+    function commitLayerStyleHistory(layer, beforeState) {
+        if (!layer || !beforeState) return;
+        const afterState = captureLayerStyleSnapshot(layer);
+        if (JSON.stringify(beforeState) !== JSON.stringify(afterState)) {
+            App.history.saveLayerState('layer_style', layer.id, beforeState, afterState);
+        }
+    }
+
+    function beginStyleHistorySession() {
+        if (pendingStyleHistorySession) return;
+        const layer = App.layers.getActiveLayer();
+        if (!layer) return;
+        pendingStyleHistorySession = {
+            layerId: layer.id,
+            beforeState: captureLayerStyleSnapshot(layer)
+        };
+    }
+
+    function endStyleHistorySession() {
+        if (!pendingStyleHistorySession) return;
+        const session = pendingStyleHistorySession;
+        pendingStyleHistorySession = null;
+        const layer = App.state.layers.find((l) => l.id === session.layerId);
+        if (layer) {
+            commitLayerStyleHistory(layer, session.beforeState);
+        }
+    }
+
+    function applyStyleParamChange(config, rawValue, fromNumberInput = false) {
         if (App.state.isAnimating) return;
         const layer = App.layers.getActiveLayer();
         if (!layer) return;
         const style = ensureLayerStyle(layer);
+
+        if (fromNumberInput) {
+            const trimmed = String(rawValue ?? '').trim();
+            if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+                return;
+            }
+        }
 
         let numValue = config.isInt ? parseInt(rawValue, 10) : parseFloat(rawValue);
         if (isNaN(numValue)) numValue = config.fallback ?? 0;
@@ -496,7 +749,9 @@
 
         const prevValue = style[config.prop];
         config.range.value = numValue;
-        config.number.value = numValue;
+        if (!fromNumberInput) {
+            config.number.value = numValue;
+        }
 
         if (numValue === prevValue) return;
 
@@ -509,24 +764,67 @@
         attachPerParamResetButtons();
 
         styleParamConfigs.forEach((config) => {
-            config.range.addEventListener('input', (e) => applyStyleParamChange(config, e.target.value));
-            config.number.addEventListener('input', (e) => applyStyleParamChange(config, e.target.value));
+            config.range.addEventListener('pointerdown', beginStyleHistorySession);
+            config.range.addEventListener('focus', beginStyleHistorySession);
+            config.range.addEventListener('input', (e) => {
+                beginStyleHistorySession();
+                applyStyleParamChange(config, e.target.value, false);
+            });
+            config.range.addEventListener('change', endStyleHistorySession);
+            config.range.addEventListener('blur', endStyleHistorySession);
+
+            config.number.addEventListener('focus', beginStyleHistorySession);
+            config.number.addEventListener('input', (e) => {
+                beginStyleHistorySession();
+                applyStyleParamChange(config, e.target.value, true);
+            });
+            const commitNumber = () => {
+                applyStyleParamChange(config, config.number.value, false);
+                endStyleHistorySession();
+            };
+            config.number.addEventListener('change', commitNumber);
+            config.number.addEventListener('blur', commitNumber);
         });
 
         d.lineCapSelect.addEventListener('change', (e) => {
             if (App.state.isAnimating) return;
             const layer = App.layers.getActiveLayer();
             if (!layer) return;
+            const beforeState = captureLayerStyleSnapshot(layer);
             ensureLayerStyle(layer).lineCap = e.target.value;
+            commitLayerStyleHistory(layer, beforeState);
             onActiveLayerStyleMutated();
         });
+
+        const mutateActiveStyleField = (mutator) => {
+            if (App.state.isAnimating) return;
+            const layer = App.layers.getActiveLayer();
+            if (!layer) return;
+            const beforeState = captureLayerStyleSnapshot(layer);
+            const style = ensureLayerStyle(layer);
+            mutator(style);
+            commitLayerStyleHistory(layer, beforeState);
+            syncExtraStyleControlsUI();
+            onActiveLayerStyleMutated();
+        };
+        if (d.chromaticColorAInput) d.chromaticColorAInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.chromaticColorA = e.target.value; }));
+        if (d.chromaticColorBInput) d.chromaticColorBInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.chromaticColorB = e.target.value; }));
+        if (d.chromaticPrintModeInput) d.chromaticPrintModeInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.chromaticPrintMode = e.target.checked; }));
+        if (d.fillPatternSelect) d.fillPatternSelect.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.fillPattern = e.target.value; }));
+        if (d.patternShimmerInput) d.patternShimmerInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.patternShimmer = e.target.checked; }));
+        if (d.cutoutColorInput) d.cutoutColorInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.cutoutColor = e.target.value; }));
+        if (d.shadowColorInput) d.shadowColorInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.shadowColor = e.target.value; }));
+        if (d.bayerDitherInput) d.bayerDitherInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.bayerDither = e.target.checked; }));
+        if (d.ditherMonoInput) d.ditherMonoInput.addEventListener('change', (e) => mutateActiveStyleField((s) => { s.ditherMono = e.target.checked; }));
 
         if (d.smoothCurveInput) {
             d.smoothCurveInput.addEventListener('change', (e) => {
                 if (App.state.isAnimating) return;
                 const layer = App.layers.getActiveLayer();
                 if (!layer) return;
+                const beforeState = captureLayerStyleSnapshot(layer);
                 ensureLayerStyle(layer).smoothCurve = e.target.checked;
+                commitLayerStyleHistory(layer, beforeState);
                 onActiveLayerStyleMutated();
             });
         }
@@ -536,8 +834,10 @@
             if (App.state.isAnimating) return;
             const layer = App.layers.getActiveLayer();
             if (!layer) return;
+            const beforeState = captureLayerStyleSnapshot(layer);
             const style = ensureLayerStyle(layer);
             updater(style.fxRunner);
+            commitLayerStyleHistory(layer, beforeState);
             syncFxRunnerUI();
             onActiveLayerStyleMutated();
         };
@@ -565,15 +865,19 @@
 
         const bindFxRange = (rangeEl, numEl, key) => {
             if (!rangeEl || !numEl) return;
+            rangeEl.addEventListener('pointerdown', beginStyleHistorySession);
+            rangeEl.addEventListener('focus', beginStyleHistorySession);
+            numEl.addEventListener('focus', beginStyleHistorySession);
             bindGlobalRangeNumber(rangeEl, numEl, (v) => {
                 if (App.state.isAnimating) return;
                 const layer = App.layers.getActiveLayer();
                 if (!layer) return;
+                beginStyleHistorySession();
                 const style = ensureLayerStyle(layer);
                 if (style.fxRunner[key] === v) return;
                 style.fxRunner[key] = v;
                 onActiveLayerStyleMutated();
-            });
+            }, endStyleHistorySession);
         };
         bindFxRange(d.fxRunnerStartPosInput, d.fxRunnerStartPosNumberInput, 'startPos');
         bindFxRange(d.fxRunnerLengthInput, d.fxRunnerLengthNumberInput, 'fxLength');
@@ -581,21 +885,143 @@
         bindFxRange(d.fxRunnerSpaceInput, d.fxRunnerSpaceNumberInput, 'loopSpace');
         bindFxRange(d.fxRunnerRandomInput, d.fxRunnerRandomNumberInput, 'randomize');
         bindFxRange(d.fxRunnerStaggerInput, d.fxRunnerStaggerNumberInput, 'stagger');
+
+        // Per-layer Loop Motion controls
+        const mutateActiveMotion = (updater) => {
+            if (App.state.isAnimating) return;
+            const layer = App.layers.getActiveLayer();
+            if (!layer) return;
+            const beforeState = captureLayerStyleSnapshot(layer);
+            const style = ensureLayerStyle(layer);
+            updater(style.motion);
+            commitLayerStyleHistory(layer, beforeState);
+            syncLayerMotionUI();
+            onActiveLayerStyleMutated();
+        };
+
+        if (d.layerMotionPresetSelect) {
+            d.layerMotionPresetSelect.addEventListener('change', (e) => {
+                mutateActiveMotion((m) => {
+                    m.preset = VALID_MOTION_PRESETS.has(e.target.value) ? e.target.value : 'none';
+                    if (m.preset === 'sway' && m.pivot === 'layer') m.pivot = 'bottom';
+                });
+            });
+        }
+        if (d.layerMotionPivotSelect) {
+            d.layerMotionPivotSelect.addEventListener('change', (e) => {
+                mutateActiveMotion((m) => {
+                    m.pivot = VALID_MOTION_PIVOTS.has(e.target.value) ? e.target.value : 'layer';
+                });
+            });
+        }
+        if (d.layerMotionReverseInput) {
+            d.layerMotionReverseInput.addEventListener('change', (e) => {
+                mutateActiveMotion((m) => { m.reverse = e.target.checked; });
+            });
+        }
+
+        // Global Canvas Texture (All Layers)
+        let texBeforeSession = null;
+        const captureTexBefore = () => {
+            if (!texBeforeSession) {
+                texBeforeSession = App.utils.deepCopy(App.state.canvasTexture || { type: 'none', intensity: 35 });
+            }
+        };
+        const commitTexHistory = () => {
+            if (!texBeforeSession) return;
+            const before = texBeforeSession;
+            texBeforeSession = null;
+            const after = App.utils.deepCopy(App.state.canvasTexture || { type: 'none', intensity: 35 });
+            if (before.type !== after.type || before.intensity !== after.intensity) {
+                App.history.saveLayerState('canvas_texture', null, before, after);
+            }
+        };
+        if (d.canvasTextureSelect) {
+            d.canvasTextureSelect.addEventListener('change', (e) => {
+                if (App.state.isAnimating) return;
+                const before = App.utils.deepCopy(App.state.canvasTexture || { type: 'none', intensity: 35 });
+                const validTex = new Set(['none', 'washi', 'watercolor', 'newsprint', 'scanlines']);
+                const nextType = validTex.has(e.target.value) ? e.target.value : 'none';
+                App.state.canvasTexture = { type: nextType, intensity: before.intensity ?? 35 };
+                App.history.saveLayerState('canvas_texture', null, before, App.utils.deepCopy(App.state.canvasTexture));
+                syncCanvasTextureUI();
+                updateTimelineSummary();
+                App.animation.refreshStylePreviewIfActive();
+                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+            });
+        }
+        if (d.canvasTextureIntensityInput && d.canvasTextureIntensityNumberInput) {
+            d.canvasTextureIntensityInput.addEventListener('pointerdown', captureTexBefore);
+            d.canvasTextureIntensityInput.addEventListener('focus', captureTexBefore);
+            d.canvasTextureIntensityNumberInput.addEventListener('focus', captureTexBefore);
+            bindGlobalRangeNumber(d.canvasTextureIntensityInput, d.canvasTextureIntensityNumberInput, (v) => {
+                if (App.state.isAnimating) return;
+                captureTexBefore();
+                if (!App.state.canvasTexture) App.state.canvasTexture = { type: 'none', intensity: 35 };
+                App.state.canvasTexture.intensity = Math.max(5, Math.min(100, Math.round(v)));
+                App.animation.refreshStylePreviewIfActive();
+                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+            }, commitTexHistory);
+        }
+        syncCanvasTextureUI();
+
+        const bindMotionRange = (rangeEl, numEl, key, isInt = true) => {
+            if (!rangeEl || !numEl) return;
+            rangeEl.addEventListener('pointerdown', beginStyleHistorySession);
+            rangeEl.addEventListener('focus', beginStyleHistorySession);
+            numEl.addEventListener('focus', beginStyleHistorySession);
+            bindGlobalRangeNumber(rangeEl, numEl, (v) => {
+                if (App.state.isAnimating) return;
+                const layer = App.layers.getActiveLayer();
+                if (!layer) return;
+                beginStyleHistorySession();
+                const style = ensureLayerStyle(layer);
+                const val = isInt ? Math.round(v) : v;
+                if (style.motion[key] === val) return;
+                style.motion[key] = val;
+                onActiveLayerStyleMutated();
+            }, endStyleHistorySession);
+        };
+        bindMotionRange(d.layerMotionAmountInput, d.layerMotionAmountNumberInput, 'amount', true);
+        bindMotionRange(d.layerMotionPhaseInput, d.layerMotionPhaseNumberInput, 'phase', true);
+        bindMotionRange(d.layerMotionCyclesInput, d.layerMotionCyclesNumberInput, 'cycles', true);
     }
 
-    function bindGlobalRangeNumber(rangeEl, numberEl, onChange) {
-        const sync = (rawValue) => {
+    function bindGlobalRangeNumber(rangeEl, numberEl, onChange, onCommit = null) {
+        const clampVal = (rawValue) => {
             const min = parseFloat(rangeEl.min);
             const max = parseFloat(rangeEl.max);
             let numValue = parseFloat(rawValue);
             if (isNaN(numValue)) numValue = min;
-            numValue = Math.min(max, Math.max(min, numValue));
-            rangeEl.value = numValue;
-            numberEl.value = numValue;
-            onChange(numValue);
+            return Math.min(max, Math.max(min, numValue));
         };
-        rangeEl.addEventListener('input', (e) => sync(e.target.value));
-        numberEl.addEventListener('input', (e) => sync(e.target.value));
+        rangeEl.addEventListener('input', (e) => {
+            const v = clampVal(e.target.value);
+            rangeEl.value = v;
+            numberEl.value = v;
+            onChange(v);
+        });
+        rangeEl.addEventListener('change', () => {
+            if (onCommit) onCommit();
+        });
+        numberEl.addEventListener('input', (e) => {
+            const trimmed = String(e.target.value ?? '').trim();
+            if (trimmed === '' || trimmed === '-' || trimmed === '.') return;
+            const parsed = parseFloat(trimmed);
+            if (isNaN(parsed)) return;
+            const v = clampVal(parsed);
+            rangeEl.value = v;
+            onChange(v);
+        });
+        const commitNum = () => {
+            const v = clampVal(numberEl.value);
+            rangeEl.value = v;
+            numberEl.value = v;
+            onChange(v);
+            if (onCommit) onCommit();
+        };
+        numberEl.addEventListener('change', commitNum);
+        numberEl.addEventListener('blur', commitNum);
     }
 
     function populateStyleSelector() {
@@ -633,6 +1059,7 @@
 
         lineCapSelect.value = style.lineCap ?? 'round';
         if (smoothCurveInput) smoothCurveInput.checked = Boolean(style.smoothCurve);
+        syncExtraStyleControlsUI(style);
 
         if (layer && layer.styleName) {
             const matchIdx = App.sketchStyles.findIndex((s) => s.name === layer.styleName);
@@ -642,6 +1069,7 @@
         }
 
         syncFxRunnerUI();
+        syncLayerMotionUI();
         updateLayerStyleHeader();
         updateDeleteButtonStyle();
         updateParamResetButtons();
@@ -709,16 +1137,43 @@
             if (!raw) return false;
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed) || parsed.length === 0) return false;
-            App.sketchStyles.length = 0;
+            const validated = [];
+            const seenNames = new Set();
             parsed.forEach((s) => {
-                // Keep factory built-in presets clean & authoritative
-                const builtin = App.defaultSketchStyles.find((d) => d.name === s.name);
+                if (!s || typeof s !== 'object' || typeof s.name !== 'string') return;
+                const trimmed = s.name.trim();
+                if (!trimmed) return;
+                const key = trimmed.toLowerCase();
+                if (seenNames.has(key)) return;
+                seenNames.add(key);
+                const builtin = App.defaultSketchStyles.find((d) => d.name.toLowerCase() === key);
                 if (builtin) {
-                    App.sketchStyles.push(App.utils.deepCopy(builtin));
+                    validated.push(App.utils.deepCopy(builtin));
                 } else {
-                    App.sketchStyles.push(App.utils.deepCopy(s));
+                    const copy = App.utils.deepCopy(s);
+                    copy.name = trimmed;
+                    validated.push(copy);
                 }
             });
+            if (validated.length === 0) return false;
+            // Ensure all built-in factory presets remain available in order while preserving custom presets
+            const builtins = [];
+            const customs = [];
+            validated.forEach((s) => {
+                if (App.defaultSketchStyles.some((d) => d.name.toLowerCase() === s.name.toLowerCase())) {
+                    builtins.push(s);
+                } else {
+                    customs.push(s);
+                }
+            });
+            App.defaultSketchStyles.forEach((builtin) => {
+                if (!seenNames.has(builtin.name.toLowerCase())) {
+                    builtins.push(App.utils.deepCopy(builtin));
+                    seenNames.add(builtin.name.toLowerCase());
+                }
+            });
+            App.sketchStyles.length = 0;
+            builtins.concat(customs).forEach((s) => App.sketchStyles.push(s));
             ensureAllCustomDefaults();
             return true;
         } catch (err) {
@@ -768,25 +1223,41 @@
         }
     }
 
+    function showStyleNameError(message) {
+        const { styleNameFieldWrap, styleNameInput, styleNameErrorMsg } = App.dom;
+        if (styleNameErrorMsg) styleNameErrorMsg.textContent = message;
+        if (styleNameFieldWrap) styleNameFieldWrap.classList.add('is-error');
+        if (styleNameInput) {
+            styleNameInput.classList.add('is-error');
+            styleNameInput.setAttribute('aria-invalid', 'true');
+            styleNameInput.classList.remove('is-shaking');
+            void styleNameInput.offsetWidth;
+            styleNameInput.classList.add('is-shaking');
+            setTimeout(() => styleNameInput.classList.remove('is-shaking'), 300);
+            styleNameInput.focus();
+        }
+    }
+
     function commitStyleNameModal() {
         const newName = App.dom.styleNameInput.value.trim();
         if (!newName) {
-            const { styleNameFieldWrap, styleNameInput, styleNameErrorMsg } = App.dom;
-            if (styleNameErrorMsg) styleNameErrorMsg.textContent = 'Enter a preset name.';
-            if (styleNameFieldWrap) styleNameFieldWrap.classList.add('is-error');
-            if (styleNameInput) {
-                styleNameInput.classList.add('is-error');
-                styleNameInput.setAttribute('aria-invalid', 'true');
-                styleNameInput.classList.remove('is-shaking');
-                void styleNameInput.offsetWidth;
-                styleNameInput.classList.add('is-shaking');
-                setTimeout(() => styleNameInput.classList.remove('is-shaking'), 300);
-                styleNameInput.focus();
-            }
+            showStyleNameError('Enter a preset name.');
+            return;
+        }
+        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
+        const normName = newName.toLowerCase();
+        const collidesWithExisting = App.sketchStyles.some(
+            (s, idx) => s && typeof s.name === 'string' && s.name.trim().toLowerCase() === normName
+                && !(styleModalMode === 'rename' && idx === selectedIndex)
+        );
+        const collidesWithBuiltin = App.defaultSketchStyles.some(
+            (d) => d.name.toLowerCase() === normName
+        );
+        if (collidesWithExisting || collidesWithBuiltin) {
+            showStyleNameError(`"${newName}" is already used by an existing preset.`);
             return;
         }
         clearStyleNameError();
-        const selectedIndex = parseInt(App.dom.styleSelect.value, 10);
 
         if (styleModalMode === 'rename') {
             if (selectedIndex >= 0 && selectedIndex < App.sketchStyles.length) {
@@ -932,6 +1403,7 @@
         Object.assign(preset, values);
         preset._defaults = App.utils.deepCopy(values);
 
+        syncExtraStyleControlsUI(values);
         updateLayerStyleHeader();
         updateDeleteButtonStyle();
         updateParamResetButtons();
@@ -1031,6 +1503,10 @@
         normalizeStyleValues,
         normalizeFxRunner,
         getDefaultFxRunner,
+        normalizeLayerMotion,
+        getDefaultLayerMotion,
+        syncLayerMotionUI,
+        LAYER_MOTION_DEFAULTS,
         layerMatchesPreset,
         isBuiltinStyleName,
         saveStylesToStorage,
@@ -1049,6 +1525,7 @@
         updateParamResetButtons,
         updateLayerStyleHeader,
         updateTimelineSummary,
+        syncCanvasTextureUI,
         syncFxRunnerUI,
         FX_RUNNER_DEFAULTS
     };

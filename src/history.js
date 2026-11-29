@@ -74,10 +74,24 @@
                             layer.isVisible = Boolean(stateData.visibilityById[layer.id]);
                         }
                     });
-                    if (App.layers?.clearSoloSnapshot) App.layers.clearSoloSnapshot();
+                    if (App.layers?.setSoloSnapshot) {
+                        App.layers.setSoloSnapshot(stateData.soloSnapshot ?? null);
+                    } else if (App.layers?.clearSoloSnapshot) {
+                        App.layers.clearSoloSnapshot();
+                    }
                     needsRepopulate = true;
                 } else {
                     console.error(`Undo/Redo Error: Invalid state data for ${actionType}`);
+                }
+                break;
+            }
+            case 'rename_layer': {
+                const layer = state.layers.find((l) => l.id === targetLayerId);
+                if (layer && typeof stateData?.name === 'string') {
+                    layer.name = stateData.name;
+                    if (App.styleEditor?.updateLayerStyleHeader) App.styleEditor.updateLayerStyleHeader();
+                    needsRepopulate = true;
+                    needsRender = false;
                 }
                 break;
             }
@@ -99,6 +113,26 @@
                     layer.opacity = stateData.opacity;
                     App.layers.syncActiveLayerControls();
                     needsRepopulate = true;
+                }
+                break;
+            }
+            case 'layer_blend': {
+                const layer = state.layers.find((l) => l.id === targetLayerId);
+                if (layer && typeof stateData?.blendMode === 'string') {
+                    layer.blendMode = stateData.blendMode;
+                    App.layers.syncActiveLayerControls();
+                    needsRepopulate = true;
+                }
+                break;
+            }
+            case 'canvas_texture': {
+                if (stateData && typeof stateData === 'object') {
+                    state.canvasTexture = {
+                        type: typeof stateData.type === 'string' ? stateData.type : 'none',
+                        intensity: typeof stateData.intensity === 'number' ? stateData.intensity : 35
+                    };
+                    App.styleEditor?.syncCanvasTextureUI?.();
+                    App.styleEditor?.updateTimelineSummary?.();
                 }
                 break;
             }

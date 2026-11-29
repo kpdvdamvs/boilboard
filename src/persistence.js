@@ -3,7 +3,7 @@
 
     let autosaveTimerId = null;
 
-    const STYLES_SCHEMA_VERSION = 4;
+    const STYLES_SCHEMA_VERSION = 5;
     const LEGACY_STYLE_MIGRATION = {
         'Marker': 'Chisel Marker',
         'Ink': 'Ink Pen',
@@ -31,28 +31,79 @@
             animationFPS: state.currentAnimationFPS,
             loopFrames: state.loopFrames,
             boilSeed: state.boilSeed,
+            canvasTexture: App.utils.deepCopy(state.canvasTexture || { type: 'none', intensity: 35 }),
             exportTransparentBg: state.exportTransparentBg,
             exportFormat: state.exportFormat,
             exportScope: state.exportScope
         };
     }
 
+    let lastQuotaWarnAt = 0;
+
+    function sanitizeHexColor(raw, fallback = '#8f8f8f') {
+        if (typeof raw !== 'string') return fallback;
+        const trimmed = raw.trim();
+        if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed;
+        if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+            return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+        }
+        return fallback;
+    }
+
     function applyProjectSnapshot(loadedState, fallbackName = 'Untitled Drawing', options = {}) {
-        if (!loadedState || typeof loadedState !== 'object' || !Array.isArray(loadedState.layers) || !loadedState.canvasWidth || !loadedState.canvasHeight) {
+        const { MIN_CANVAS_DIM, MAX_CANVAS_WIDTH, MAX_CANVAS_HEIGHT } = App.constants;
+        if (!loadedState || typeof loadedState !== 'object' || !Array.isArray(loadedState.layers)) {
             throw new Error('Project data is invalid or corrupted.');
+        }
+        const cw = Number(loadedState.canvasWidth);
+        const ch = Number(loadedState.canvasHeight);
+        if (
+            !Number.isFinite(cw) || !Number.isInteger(cw) || cw < MIN_CANVAS_DIM || cw > MAX_CANVAS_WIDTH
+            || !Number.isFinite(ch) || !Number.isInteger(ch) || ch < MIN_CANVAS_DIM || ch > MAX_CANVAS_HEIGHT
+        ) {
+            throw new Error(`Invalid canvas dimensions (${loadedState.canvasWidth}×${loadedState.canvasHeight}). Must be ${MIN_CANVAS_DIM}–${MAX_CANVAS_WIDTH} × ${MIN_CANVAS_DIM}–${MAX_CANVAS_HEIGHT} px.`);
         }
 
         const state = App.state;
         const d = App.dom;
         if (state.isAnimating) App.animation.stopDrawingAnimation();
 
-        state.currentDrawingName = loadedState.drawingName || fallbackName;
-        d.canvas.width = loadedState.canvasWidth;
-        d.canvas.height = loadedState.canvasHeight;
-        state.currentBackgroundColor = loadedState.backgroundColor || '#8f8f8f';
+        state.currentDrawingName = (typeof loadedState.drawingName === 'string' && loadedState.drawingName.trim())
+            ? loadedState.drawingName.trim()
+            : fallbackName;
+        d.canvas.width = cw;
+        d.canvas.height = ch;
+        state.currentBackgroundColor = sanitizeHexColor(loadedState.backgroundColor, '#8f8f8f');
         d.backgroundColorPicker.value = state.currentBackgroundColor;
 
-        state.layers = App.utils.deepCopy(loadedState.layers);
+        const cleanLayers = App.utils.deepCopy(loadedState.layers).filter((l) => l && typeof l === 'object');
+        cleanLayers.forEach((l) => {
+            if (!Array.isArray(l.layerHistory)) {
+                l.layerHistory = [];
+            } else {
+                l.layerHistory = l.layerHistory
+                    .filter((s) => s && typeof s === 'object' && Array.isArray(s.points))
+                    .map((s) => {
+                        const stroke = {
+                            points: s.points,
+                            color: sanitizeHexColor(s.color, '#000000'),
+                            size: (typeof s.size === 'number' && Number.isFinite(s.size)) ? Math.max(1, Math.min(100, s.size)) : 5
+                        };
+                        if (s.closed) stroke.closed = true;
+                        if (s.filled) {
+                            stroke.filled = true;
+                            stroke.fillColor = sanitizeHexColor(s.fillColor, stroke.color);
+                            stroke.fillAlpha = (typeof s.fillAlpha === 'number' && Number.isFinite(s.fillAlpha))
+                                ? Math.min(1, Math.max(0.05, s.fillAlpha))
+                                : 1.0;
+                            if (s.strokeHidden) stroke.strokeHidden = true;
+                            if (s.fillInverted) stroke.fillInverted = true;
+                        }
+                        return stroke;
+                    });
+            }
+        });
+        state.layers = cleanLayers;
         const savedActiveId = loadedState.activeLayerId;
         if (savedActiveId && state.layers.some((l) => l.id === savedActiveId)) {
             state.activeLayerId = savedActiveId;
@@ -71,8 +122,21 @@
                 }
             });
         } else if (Array.isArray(loadedState.sketchStyles) && loadedState.sketchStyles.length > 0) {
-            App.sketchStyles.length = 0;
-            loadedState.sketchStyles.forEach((s) => App.sketchStyles.push(App.utils.deepCopy(s)));
+            // Non-destructive merge: preserve built-ins and user's custom presets, append only missing valid presets
+            const existingNames = new Set(
+                App.sketchStyles
+                    .filter((s) => s && typeof s.name === 'string')
+                    .map((s) => s.name.trim().toLowerCase())
+            );
+            loadedState.sketchStyles.forEach((s) => {
+                if (!s || typeof s !== 'object' || typeof s.name !== 'string') return;
+                const trimmed = s.name.trim();
+                if (!trimmed || existingNames.has(trimmed.toLowerCase())) return;
+                const copy = App.utils.deepCopy(s);
+                copy.name = trimmed;
+                App.sketchStyles.push(copy);
+                existingNames.add(trimmed.toLowerCase());
+            });
             if (App.styleEditor?.ensureAllCustomDefaults) App.styleEditor.ensureAllCustomDefaults();
         }
         if (typeof loadedState.fidelity === 'number') state.currentFidelity = loadedState.fidelity;
@@ -80,6 +144,15 @@
         if (typeof loadedState.animationFPS === 'number') state.currentAnimationFPS = loadedState.animationFPS;
         if (typeof loadedState.loopFrames === 'number') state.loopFrames = Math.max(1, Math.min(30, loadedState.loopFrames));
         if (typeof loadedState.boilSeed === 'number') state.boilSeed = Math.max(1, Math.min(99999, Math.round(loadedState.boilSeed)));
+        const validTexTypes = new Set(['none', 'washi', 'watercolor', 'newsprint', 'scanlines']);
+        const rawTex = loadedState.canvasTexture;
+        state.canvasTexture = {
+            type: (rawTex && validTexTypes.has(rawTex.type)) ? rawTex.type : 'none',
+            intensity: (rawTex && typeof rawTex.intensity === 'number' && !isNaN(rawTex.intensity))
+                ? Math.max(0, Math.min(100, Math.round(rawTex.intensity)))
+                : 35
+        };
+        App.styleEditor?.syncCanvasTextureUI?.();
         const legacyGlobal = {
             fidelity: typeof loadedState.fidelity === 'number' ? loadedState.fidelity : undefined,
             pathRandomness: typeof loadedState.pathRandomness === 'number' ? loadedState.pathRandomness : undefined,
@@ -136,6 +209,11 @@
             localStorage.setItem(App.constants.AUTOSAVE_KEY, JSON.stringify(snapshot));
         } catch (err) {
             console.warn('Autosave skipped:', err.message);
+            const now = Date.now();
+            if (now - lastQuotaWarnAt > 15000) {
+                lastQuotaWarnAt = now;
+                App.ui?.showToast?.('Autosave skipped (browser storage full). Use Save (.drawapp) to back up.', 'amber', 3800);
+            }
         }
     }
 
@@ -161,9 +239,13 @@
             if (!raw) return false;
             const parsed = JSON.parse(raw);
             if (!parsed || !Array.isArray(parsed.layers)) return false;
-            const hasContent = parsed.layers.some((l) => l.layerHistory && l.layerHistory.length > 0)
+            const hasCustomCanvas = parsed.canvasWidth !== 800 || parsed.canvasHeight !== 800
+                || (typeof parsed.backgroundColor === 'string' && parsed.backgroundColor.toLowerCase() !== '#8f8f8f')
+                || (parsed.layers[0]?.styleName && parsed.layers[0].styleName !== 'Ink Pen');
+            const hasContent = parsed.layers.some((l) => l && Array.isArray(l.layerHistory) && l.layerHistory.length > 0)
                 || parsed.layers.length > 1
-                || (parsed.drawingName && parsed.drawingName !== 'Untitled Drawing');
+                || (parsed.drawingName && parsed.drawingName !== 'Untitled Drawing')
+                || hasCustomCanvas;
             if (!hasContent) return false;
             const isLegacySchema = parsed.stylesSchemaVersion !== STYLES_SCHEMA_VERSION;
             applyProjectSnapshot(parsed, 'Restored Draft', { migrateLegacyPresets: isLegacySchema });
@@ -175,7 +257,7 @@
     }
 
     function showConfirmDialog(message, onConfirm) {
-        const { confirmModalMessage, confirmOverlay, confirmModal } = App.dom;
+        const { confirmModalMessage, confirmOverlay, confirmModal, confirmModalOkBtn } = App.dom;
         confirmModalMessage.textContent = message;
         App.state.pendingConfirmAction = onConfirm;
         if (App.ui?.openModal) {
@@ -183,6 +265,9 @@
         } else {
             confirmOverlay.style.display = 'block';
             confirmModal.style.display = 'block';
+        }
+        if (confirmModalOkBtn) {
+            confirmModalOkBtn.focus();
         }
     }
 
@@ -359,7 +444,7 @@
     function saveDrawingState() {
         const state = App.state;
         if (state.isAnimating) {
-            alert('Cannot save while animating.');
+            App.ui?.showToast?.('Stop animation before saving.', 'amber', 2600);
             return;
         }
 
@@ -376,13 +461,13 @@
             App.ui?.showToast?.(`Saved ${state.currentDrawingName}${App.constants.SAVE_FILE_EXTENSION}`, 'success');
         } catch (error) {
             console.error('Error preparing drawing state for saving:', error);
-            alert(`Failed to prepare drawing state for saving. Error: ${error.message}`);
+            App.ui?.showToast?.(`Save failed: ${error.message}`, 'danger', 3600);
         }
     }
 
     function triggerLoadFile() {
         if (App.state.isAnimating) {
-            alert('Cannot load while animating.');
+            App.ui?.showToast?.('Stop animation before loading a file.', 'amber', 2600);
             return;
         }
         App.dom.loadFileInput.click();
@@ -398,18 +483,21 @@
                 const loadedState = JSON.parse(e.target.result);
                 const fallbackName = `Loaded_${file.name.replace(App.constants.SAVE_FILE_EXTENSION, '')}`;
                 applyProjectSnapshot(loadedState, fallbackName);
+                if (App.ui?.isModalOpen?.(App.dom.newCanvasModal)) {
+                    hideNewCanvasModal();
+                }
                 saveDraftNow();
                 App.ui?.showToast?.(`Loaded "${App.state.currentDrawingName}"`, 'success');
             } catch (error) {
                 console.error('Error loading drawing state from file:', error);
-                alert(`Failed to load drawing state from file "${file.name}". Error: ${error.message}`);
+                App.ui?.showToast?.(`Load failed (${file.name}): ${error.message}`, 'danger', 4200);
             } finally {
                 event.target.value = null;
             }
         };
 
         reader.onerror = function () {
-            alert(`Failed to read file "${file.name}".`);
+            App.ui?.showToast?.(`Failed to read file "${file.name}".`, 'danger', 3600);
             event.target.value = null;
         };
 

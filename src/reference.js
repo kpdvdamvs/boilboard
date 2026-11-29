@@ -3,6 +3,51 @@
 
     const MIN_DIM = 20;
     let dragState = null;
+    let cachedSourceUrl = null;
+    let cachedEdgeUrl = null;
+    let cachedEdgeForUrl = null;
+
+    function computeEdgeDataUrl(srcUrl) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                const maxDim = 512;
+                const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+                const w = Math.max(8, Math.round((img.naturalWidth || 1) * scale));
+                const h = Math.max(8, Math.round((img.naturalHeight || 1) * scale));
+                const c = document.createElement('canvas');
+                c.width = w;
+                c.height = h;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                const imgData = ctx.getImageData(0, 0, w, h);
+                const src = imgData.data;
+                const lum = new Float32Array(w * h);
+                for (let i = 0; i < w * h; i++) {
+                    lum[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
+                }
+                const out = ctx.createImageData(w, h);
+                const d = out.data;
+                for (let y = 1; y < h - 1; y++) {
+                    for (let x = 1; x < w - 1; x++) {
+                        const gx = -lum[(y - 1) * w + (x - 1)] + lum[(y - 1) * w + (x + 1)]
+                            - 2 * lum[y * w + (x - 1)] + 2 * lum[y * w + (x + 1)]
+                            - lum[(y + 1) * w + (x - 1)] + lum[(y + 1) * w + (x + 1)];
+                        const gy = -lum[(y - 1) * w + (x - 1)] - 2 * lum[(y - 1) * w + x] - lum[(y - 1) * w + (x + 1)]
+                            + lum[(y + 1) * w + (x - 1)] + 2 * lum[(y + 1) * w + x] + lum[(y + 1) * w + (x + 1)];
+                        const mag = Math.min(255, Math.round(Math.hypot(gx, gy) * 0.75));
+                        const v = 255 - mag;
+                        const p = (y * w + x) * 4;
+                        d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+                    }
+                }
+                ctx.putImageData(out, 0, 0);
+                resolve(c.toDataURL('image/png'));
+            };
+            img.onerror = () => resolve(null);
+            img.src = srcUrl;
+        });
+    }
 
     function getRef() {
         return App.state.reference;
@@ -84,6 +129,8 @@
         ref.flipX = false;
         ref.flipY = false;
         ref.grayscale = false;
+        ref.highContrast = false;
+        ref.edgeHighlight = false;
         ref.rotation = 0;
         ref.lockAspect = true;
         applyFitMode('contain');
@@ -126,6 +173,27 @@
 
         if (d.referenceOverlayImg) {
             if (loaded && ref.visible) {
+                if (!cachedSourceUrl || cachedSourceUrl !== ref.objectUrl) {
+                    cachedSourceUrl = ref.objectUrl;
+                    cachedEdgeUrl = null;
+                    cachedEdgeForUrl = null;
+                }
+                if (ref.edgeHighlight) {
+                    if (cachedEdgeForUrl === ref.objectUrl && cachedEdgeUrl) {
+                        if (d.referenceOverlayImg.src !== cachedEdgeUrl) d.referenceOverlayImg.src = cachedEdgeUrl;
+                    } else {
+                        const targetUrl = ref.objectUrl;
+                        computeEdgeDataUrl(targetUrl).then((edgeUrl) => {
+                            if (edgeUrl && getRef().objectUrl === targetUrl) {
+                                cachedEdgeUrl = edgeUrl;
+                                cachedEdgeForUrl = targetUrl;
+                                if (getRef().edgeHighlight) d.referenceOverlayImg.src = edgeUrl;
+                            }
+                        });
+                    }
+                } else if (ref.objectUrl && d.referenceOverlayImg.src !== ref.objectUrl) {
+                    d.referenceOverlayImg.src = ref.objectUrl;
+                }
                 d.referenceOverlayImg.style.display = 'block';
                 d.referenceOverlayImg.style.left = `${(ref.x / cw) * 100}%`;
                 d.referenceOverlayImg.style.top = `${(ref.y / ch) * 100}%`;
@@ -135,7 +203,10 @@
                 const sx = ref.flipX ? -1 : 1;
                 const sy = ref.flipY ? -1 : 1;
                 d.referenceOverlayImg.style.transform = `translate(-50%, -50%) rotate(${ref.rotation}deg) scale(${sx}, ${sy})`;
-                d.referenceOverlayImg.style.filter = ref.grayscale ? 'grayscale(100%)' : 'none';
+                const filters = [];
+                if (ref.grayscale) filters.push('grayscale(100%)');
+                if (ref.highContrast) filters.push('contrast(2.15) brightness(1.06)');
+                d.referenceOverlayImg.style.filter = filters.length > 0 ? filters.join(' ') : 'none';
             } else {
                 d.referenceOverlayImg.style.display = 'none';
             }
@@ -241,6 +312,24 @@
         if (d.refFlipHBtn) d.refFlipHBtn.classList.toggle('active', ref.flipX);
         if (d.refFlipVBtn) d.refFlipVBtn.classList.toggle('active', ref.flipY);
         if (d.refGrayscaleBtn) d.refGrayscaleBtn.classList.toggle('active', ref.grayscale);
+        if (d.refContrastBtn) d.refContrastBtn.classList.toggle('active', Boolean(ref.highContrast));
+        if (d.refEdgesBtn) d.refEdgesBtn.classList.toggle('active', Boolean(ref.edgeHighlight));
+    }
+
+    function setVisible(visible) {
+        const ref = getRef();
+        if (!hasImage()) return;
+        ref.visible = Boolean(visible);
+        if (!ref.visible) {
+            ref.isEditing = false;
+            ref.panelOpen = false;
+        }
+        applyTransform();
+        App.viewport?.updateStageCursor?.();
+    }
+
+    function getSourceUrl() {
+        return getRef().objectUrl || cachedSourceUrl || null;
     }
 
     function setEditMode(enabled) {
@@ -271,23 +360,38 @@
         if (!file) return;
         const ref = getRef();
         const d = App.dom;
+        const probeUrl = URL.createObjectURL(file);
+        const probeImg = new Image();
 
-        if (ref.objectUrl) URL.revokeObjectURL(ref.objectUrl);
-        ref.objectUrl = URL.createObjectURL(file);
-        ref.visible = true;
-        ref.flipX = false;
-        ref.flipY = false;
-        ref.grayscale = false;
-        ref.rotation = 0;
-        ref.lockAspect = true;
-
-        d.referenceOverlayImg.onload = () => {
-            ref.naturalWidth = d.referenceOverlayImg.naturalWidth || d.canvas.width;
-            ref.naturalHeight = d.referenceOverlayImg.naturalHeight || d.canvas.height;
+        probeImg.onload = () => {
+            const natW = probeImg.naturalWidth || 0;
+            const natH = probeImg.naturalHeight || 0;
+            if (natW <= 0 || natH <= 0) {
+                URL.revokeObjectURL(probeUrl);
+                App.ui?.showToast?.('Could not load reference image — invalid or unsupported file.', 'danger', 3600);
+                return;
+            }
+            if (ref.objectUrl) URL.revokeObjectURL(ref.objectUrl);
+            ref.objectUrl = probeUrl;
+            ref.naturalWidth = natW;
+            ref.naturalHeight = natH;
+            ref.visible = true;
+            ref.flipX = false;
+            ref.flipY = false;
+            ref.grayscale = false;
+            ref.rotation = 0;
+            ref.lockAspect = true;
+            d.referenceOverlayImg.onload = null;
+            d.referenceOverlayImg.onerror = null;
+            d.referenceOverlayImg.src = probeUrl;
             d.refControlsBar.style.display = 'inline-flex';
             applyFitMode('contain');
         };
-        d.referenceOverlayImg.src = ref.objectUrl;
+        probeImg.onerror = () => {
+            URL.revokeObjectURL(probeUrl);
+            App.ui?.showToast?.('Could not load reference image — invalid or unsupported file.', 'danger', 3600);
+        };
+        probeImg.src = probeUrl;
     }
 
     function clearReference() {
@@ -646,6 +750,25 @@
                 applyTransform();
             });
         }
+        if (d.refContrastBtn) {
+            d.refContrastBtn.addEventListener('click', () => {
+                ref.highContrast = !ref.highContrast;
+                applyTransform();
+            });
+        }
+        if (d.refEdgesBtn) {
+            d.refEdgesBtn.addEventListener('click', () => {
+                ref.edgeHighlight = !ref.edgeHighlight;
+                applyTransform();
+            });
+        }
+        if (d.refAutoTraceBtn) {
+            d.refAutoTraceBtn.addEventListener('click', () => {
+                if (hasImage() && !App.state.isAnimating) {
+                    App.autoTrace?.openModal?.();
+                }
+            });
+        }
         if (d.refResetBtn) {
             d.refResetBtn.addEventListener('click', resetTransform);
         }
@@ -674,6 +797,8 @@
         centerReference,
         setScalePercent,
         setEditMode,
+        setVisible,
+        getSourceUrl,
         toggleSettingsPanel,
         clearReference,
         handleCanvasResized,

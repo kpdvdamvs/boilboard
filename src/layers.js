@@ -8,6 +8,14 @@
         preSoloVisibility = null;
     }
 
+    function getSoloSnapshot() {
+        return preSoloVisibility ? { ...preSoloVisibility } : null;
+    }
+
+    function setSoloSnapshot(snapshot) {
+        preSoloVisibility = (snapshot && typeof snapshot === 'object') ? { ...snapshot } : null;
+    }
+
     function isLayerSoloed(layerId) {
         const layers = App.state.layers || [];
         if (layers.length <= 1) return false;
@@ -59,7 +67,28 @@
         return `Layer ${nextNum}`;
     }
 
-    function createLayer(name = null, id = null, styleName = null, opacity = 1.0, styleObj = null) {
+    const VALID_BLEND_MODES = new Set(['source-over', 'multiply', 'screen', 'overlay', 'lighten', 'hard-light']);
+    const BLEND_BADGE_MAP = {
+        multiply: 'MUL',
+        screen: 'SCR',
+        overlay: 'OVL',
+        lighten: 'LGT',
+        'hard-light': 'HLD'
+    };
+    const BLEND_OPTIONS = [
+        { value: 'source-over', label: 'Normal' },
+        { value: 'multiply', label: 'Multiply' },
+        { value: 'screen', label: 'Screen' },
+        { value: 'overlay', label: 'Overlay' },
+        { value: 'lighten', label: 'Lighten' },
+        { value: 'hard-light', label: 'Hard Light' }
+    ];
+
+    function normalizeBlendMode(mode) {
+        return VALID_BLEND_MODES.has(mode) ? mode : 'source-over';
+    }
+
+    function createLayer(name = null, id = null, styleName = null, opacity = 1.0, styleObj = null, blendMode = 'source-over') {
         const layerId = id || `layer_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
         const resolvedName = (typeof name === 'string' && name.trim()) ? name.trim() : getNextLayerName();
         const activeLayer = getActiveLayer();
@@ -76,6 +105,7 @@
             styleName: activeStyleName,
             style: inheritedStyle || null,
             opacity: typeof opacity === 'number' ? Math.min(1, Math.max(0.05, opacity)) : 1.0,
+            blendMode: normalizeBlendMode(blendMode),
             layerHistory: []
         };
     }
@@ -103,6 +133,7 @@
             } else {
                 layer.opacity = Math.min(1, Math.max(0.05, layer.opacity));
             }
+            layer.blendMode = normalizeBlendMode(layer.blendMode);
         });
     }
 
@@ -270,7 +301,17 @@
         }
         state.activeLayerId = baseLayer.id;
         state.selectedLayerIds = [baseLayer.id];
-        clearSoloSnapshot();
+        if (preSoloVisibility && isLayerSoloed(baseLayer.id)) {
+            const pruned = {};
+            state.layers.forEach((l) => {
+                if (Object.prototype.hasOwnProperty.call(preSoloVisibility, l.id)) {
+                    pruned[l.id] = Boolean(preSoloVisibility[l.id]);
+                }
+            });
+            preSoloVisibility = Object.keys(pruned).length > 1 ? pruned : null;
+        } else {
+            clearSoloSnapshot();
+        }
 
         const afterState = {
             layers: App.utils.deepCopy(state.layers),
@@ -284,6 +325,7 @@
         App.renderer.updateCanvasView();
         if (App.pathEditor?.refresh) App.pathEditor.refresh(true);
         App.ui.setControlsDisabled(false);
+        App.exporter?.refreshExportButtonsAvailability?.();
         App.ui?.showToast?.(`Merged ${ordered.length} layers into "${baseLayer.name}"`, 'success');
         return true;
     }
@@ -331,6 +373,7 @@
                 styleName: source.styleName || getDefaultStyleName(),
                 style: baseStyle ? App.utils.deepCopy(baseStyle) : null,
                 opacity: typeof source.opacity === 'number' ? source.opacity : 1.0,
+                blendMode: normalizeBlendMode(source.blendMode),
                 layerHistory: [App.utils.deepCopy(stroke)]
             };
         });
@@ -398,6 +441,7 @@
             styleName: source.styleName || getDefaultStyleName(),
             style: App.styleEditor ? App.utils.deepCopy(App.styleEditor.ensureLayerStyle(source)) : null,
             opacity: typeof source.opacity === 'number' ? source.opacity : 1.0,
+            blendMode: normalizeBlendMode(source.blendMode),
             layerHistory: App.utils.deepCopy(source.layerHistory || [])
         };
         // Insert right above the original layer in visual stack order
@@ -486,6 +530,8 @@
         App.history.saveLayerState('visibility', layerId, beforeState, afterState);
         populateLayerList();
         App.renderer.updateCanvasView();
+        App.ui.setControlsDisabled(false);
+        App.exporter?.refreshExportButtonsAvailability?.();
     }
 
     function soloLayer(layerId) {
@@ -497,10 +543,10 @@
         if (!target) return false;
 
         const beforeVis = getVisibilitySnapshot();
+        const beforeSoloSnap = getSoloSnapshot();
         const alreadySoloed = isLayerSoloed(layerId);
 
         if (alreadySoloed) {
-            // Un-solo: restore pre-solo visibility snapshot if it actually shows another layer, otherwise show all.
             let usedSnapshot = false;
             if (preSoloVisibility) {
                 const wouldRestoreOther = layers.some(
@@ -522,7 +568,6 @@
             }
             clearSoloSnapshot();
         } else {
-            // Entering solo (or switching solo to another layer): preserve original pre-solo visibility if already soloing.
             const anySoloActive = layers.some((l) => isLayerSoloed(l.id));
             if (!anySoloActive || !preSoloVisibility) {
                 preSoloVisibility = { ...beforeVis };
@@ -533,17 +578,20 @@
         }
 
         const afterVis = getVisibilitySnapshot();
+        const afterSoloSnap = getSoloSnapshot();
         const changed = layers.some((l) => beforeVis[l.id] !== afterVis[l.id]);
         if (!changed) return false;
 
         App.history.saveLayerState(
             'layers_visibility',
             layerId,
-            { visibilityById: beforeVis },
-            { visibilityById: afterVis }
+            { visibilityById: beforeVis, soloSnapshot: beforeSoloSnap },
+            { visibilityById: afterVis, soloSnapshot: afterSoloSnap }
         );
         populateLayerList();
         App.renderer.updateCanvasView();
+        App.ui.setControlsDisabled(false);
+        App.exporter?.refreshExportButtonsAvailability?.();
         App.ui?.showToast?.(
             alreadySoloed ? 'Restored layer visibility' : `Soloed "${target.name}"`,
             alreadySoloed ? 'default' : 'amber'
@@ -634,22 +682,35 @@
         const finish = (shouldCommit) => {
             if (finished) return;
             finished = true;
-            if (shouldCommit) {
-                const newName = input.value.trim();
-                layer.name = newName !== '' ? newName : currentName;
-                if (App.persistence?.scheduleAutosave) App.persistence.scheduleAutosave();
+            const committedName = shouldCommit ? (input.value.trim() || currentName) : currentName;
+            const changed = committedName !== currentName;
+            if (changed) {
+                layer.name = committedName;
+                App.history.saveLayerState('rename_layer', layer.id, { name: currentName }, { name: committedName });
             }
-            populateLayerList();
+            // Update the name span in-place instead of wiping layerList.innerHTML so clicks on other rows are never swallowed
+            nameSpan.textContent = layer.name;
+            if (input.isConnected) {
+                input.replaceWith(nameSpan);
+            }
+            const li = nameSpan.closest('li[data-layer-id]');
+            if (li) {
+                const delBtn = li.querySelector('.layer-delete-btn');
+                if (delBtn && App.state.layers.length > 1) delBtn.title = `Delete ${layer.name}`;
+            }
             if (App.styleEditor?.updateLayerStyleHeader) App.styleEditor.updateLayerStyleHeader();
+            updateMergeSplitButtons();
         };
 
         input.addEventListener('click', (e) => e.stopPropagation());
         input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
+                e.stopPropagation();
                 finish(true);
             } else if (e.key === 'Escape') {
                 e.preventDefault();
+                e.stopPropagation();
                 finish(false);
             }
         });
@@ -754,8 +815,11 @@
         [...layers].reverse().forEach((layer) => {
             const li = document.createElement('li');
             li.dataset.layerId = layer.id;
+            li.tabIndex = 0;
+            li.setAttribute('role', 'option');
             const selOrderIdx = selectedIds.indexOf(layer.id);
             const isSelected = selOrderIdx >= 0;
+            li.setAttribute('aria-selected', String(isSelected || layer.id === activeLayerId));
             li.title = isMultiSelect
                 ? `Layer: ${layer.name} (Ctrl+Click to toggle selection, Shift+Click for range)`
                 : `Layer: ${layer.name} (Ctrl+Click or Shift+Click to multi-select for Merge)`;
@@ -864,6 +928,24 @@
             fxBadge.style.display = hasFxRunner ? 'inline-block' : 'none';
             metaRow.appendChild(fxBadge);
 
+            const motionPreset = layer.style?.motion?.preset;
+            const hasMotion = Boolean(motionPreset && motionPreset !== 'none');
+            const motionBadge = document.createElement('span');
+            motionBadge.classList.add('layer-motion-badge');
+            motionBadge.title = hasMotion ? `Loop Motion: ${motionPreset}` : 'Loop Motion';
+            motionBadge.textContent = hasMotion ? motionPreset.toUpperCase() : '';
+            motionBadge.style.display = hasMotion ? 'inline-block' : 'none';
+            metaRow.appendChild(motionBadge);
+
+            const blendMode = normalizeBlendMode(layer.blendMode);
+            const blendBadgeCode = BLEND_BADGE_MAP[blendMode] || '';
+            const blendBadge = document.createElement('span');
+            blendBadge.classList.add('layer-blend-badge');
+            blendBadge.title = blendBadgeCode ? `Blend mode: ${blendMode}` : '';
+            blendBadge.textContent = blendBadgeCode;
+            blendBadge.style.display = blendBadgeCode ? 'inline-block' : 'none';
+            metaRow.appendChild(blendBadge);
+
             const opacityPct = Math.round((layer.opacity ?? 1) * 100);
             const opTag = document.createElement('span');
             opTag.classList.add('layer-opacity-tag');
@@ -909,9 +991,9 @@
             opacityBtn.type = 'button';
             opacityBtn.classList.add('layer-action-btn', 'layer-opacity-btn');
             if (isOpacityOpen) opacityBtn.classList.add('is-active');
-            if (opacityPct < 100) opacityBtn.classList.add('has-custom-opacity');
+            if (opacityPct < 100 || blendMode !== 'source-over') opacityBtn.classList.add('has-custom-opacity');
             opacityBtn.innerHTML = OPACITY_SVG;
-            opacityBtn.title = `Layer Opacity (${opacityPct}%)`;
+            opacityBtn.title = `Opacity (${opacityPct}%) & Blend (${BLEND_OPTIONS.find((o) => o.value === blendMode)?.label || 'Normal'})`;
             opacityBtn.setAttribute('aria-label', `Adjust opacity for ${layer.name}`);
             opacityBtn.setAttribute('aria-expanded', String(isOpacityOpen));
             opacityBtn.disabled = isAnimating;
@@ -1023,6 +1105,49 @@
             opacityDrawer.appendChild(opSlider);
             opacityDrawer.appendChild(opReadout);
 
+            const opRow = document.createElement('div');
+            opRow.classList.add('layer-drawer-row');
+            while (opacityDrawer.firstChild) opRow.appendChild(opacityDrawer.firstChild);
+            opacityDrawer.appendChild(opRow);
+
+            const blendRow = document.createElement('div');
+            blendRow.classList.add('layer-drawer-row');
+            const blendLabel = document.createElement('label');
+            blendLabel.textContent = 'Blend';
+            const blendSelect = document.createElement('select');
+            blendSelect.classList.add('layer-blend-select');
+            blendSelect.setAttribute('aria-label', `Blend mode of ${layer.name}`);
+            blendSelect.disabled = isAnimating;
+            BLEND_OPTIONS.forEach((opt) => {
+                const optionEl = document.createElement('option');
+                optionEl.value = opt.value;
+                optionEl.textContent = opt.label;
+                if (opt.value === blendMode) optionEl.selected = true;
+                blendSelect.appendChild(optionEl);
+            });
+            blendSelect.addEventListener('change', (e) => {
+                e.stopPropagation();
+                if (App.state.isAnimating) return;
+                const prevMode = normalizeBlendMode(layer.blendMode);
+                const nextMode = normalizeBlendMode(e.target.value);
+                if (prevMode === nextMode) return;
+                layer.blendMode = nextMode;
+                App.history.saveLayerState(
+                    'layer_blend',
+                    layer.id,
+                    { blendMode: prevMode },
+                    { blendMode: nextMode }
+                );
+                populateLayerList();
+                App.renderer.updateCanvasView();
+            });
+            if (App.state.exportTransparentBg && blendMode !== 'source-over') {
+                blendSelect.title = 'Blend modes look best with a solid BG or a lower layer when Alpha is on';
+            }
+            blendRow.appendChild(blendLabel);
+            blendRow.appendChild(blendSelect);
+            opacityDrawer.appendChild(blendRow);
+
             li.appendChild(row);
             li.appendChild(opacityDrawer);
             li.addEventListener('click', (e) => {
@@ -1033,6 +1158,24 @@
                     rangeSelectLayer(layer.id);
                 } else {
                     setActiveLayer(layer.id);
+                }
+            });
+            li.addEventListener('keydown', (e) => {
+                if (e.target !== li || App.state.isAnimating) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.ctrlKey || e.metaKey) toggleLayerSelection(layer.id);
+                    else if (e.shiftKey) rangeSelectLayer(layer.id);
+                    else setActiveLayer(layer.id);
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const items = Array.from(layerList.querySelectorAll('li[data-layer-id]'));
+                    const curIdx = items.indexOf(li);
+                    const nextIdx = e.key === 'ArrowDown'
+                        ? Math.min(items.length - 1, curIdx + 1)
+                        : Math.max(0, curIdx - 1);
+                    items[nextIdx]?.focus();
                 }
             });
             layerList.appendChild(li);
@@ -1120,6 +1263,14 @@
             if (fxBadge) {
                 fxBadge.style.display = layer.style?.fxRunner?.enabled ? 'inline-block' : 'none';
             }
+            const motionBadge = li.querySelector('.layer-motion-badge');
+            if (motionBadge) {
+                const mp = layer.style?.motion?.preset;
+                const activeMotion = Boolean(mp && mp !== 'none');
+                motionBadge.textContent = activeMotion ? mp.toUpperCase() : '';
+                motionBadge.title = activeMotion ? `Loop Motion: ${mp}` : 'Loop Motion';
+                motionBadge.style.display = activeMotion ? 'inline-block' : 'none';
+            }
         });
     }
 
@@ -1144,6 +1295,8 @@
         toggleLayerVisibility,
         soloLayer,
         isLayerSoloed,
+        getSoloSnapshot,
+        setSoloSnapshot,
         clearSoloSnapshot,
         moveLayer,
         reorderLayer,

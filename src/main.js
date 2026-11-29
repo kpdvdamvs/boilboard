@@ -2,7 +2,22 @@
     'use strict';
 
     const closeTimers = new WeakMap();
+    const modalReturnFocus = new WeakMap();
     let toastTimerId = null;
+
+    function getFocusableElements(container) {
+        if (!container) return [];
+        return Array.from(container.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        )).filter((el) => el.offsetParent !== null && !el.closest('[hidden]'));
+    }
+
+    function getActiveOpenModal() {
+        const d = App.dom;
+        if (!d) return null;
+        return [d.confirmModal, d.autoTraceModal, d.svgImportModal, d.styleNameModal, d.helpModal, d.newCanvasModal]
+            .find((m) => isModalOpen(m)) || null;
+    }
 
     function prefersReducedMotion() {
         return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -41,6 +56,9 @@
         if (!modalEl) return;
         clearPendingClose(modalEl);
         clearPendingClose(overlayEl);
+        if (document.activeElement && document.activeElement !== document.body && !modalEl.contains(document.activeElement)) {
+            modalReturnFocus.set(modalEl, document.activeElement);
+        }
         if (overlayEl) {
             overlayEl.classList.remove('is-closing');
             overlayEl.style.display = 'block';
@@ -56,9 +74,16 @@
         if (!modalEl) return;
         clearPendingClose(modalEl);
         clearPendingClose(overlayEl);
+        const returnFocusEl = modalReturnFocus.get(modalEl);
+        modalReturnFocus.delete(modalEl);
         const wasVisible = modalEl.style.display !== 'none' && modalEl.style.display !== '';
         modalEl.classList.remove('is-open');
         if (overlayEl) overlayEl.classList.remove('is-open');
+        const restoreFocus = () => {
+            if (returnFocusEl && returnFocusEl.isConnected && !returnFocusEl.disabled && typeof returnFocusEl.focus === 'function') {
+                returnFocusEl.focus();
+            }
+        };
         if (!wasVisible || prefersReducedMotion()) {
             modalEl.classList.remove('is-closing');
             modalEl.style.display = 'none';
@@ -66,6 +91,7 @@
                 overlayEl.classList.remove('is-closing');
                 overlayEl.style.display = 'none';
             }
+            restoreFocus();
             return;
         }
         modalEl.classList.add('is-closing');
@@ -78,6 +104,7 @@
                 overlayEl.style.display = 'none';
             }
             closeTimers.delete(modalEl);
+            restoreFocus();
         }, 160);
         closeTimers.set(modalEl, id);
     }
@@ -122,9 +149,10 @@
             toastTimerId = null;
         }
         el.textContent = message;
-        el.classList.remove('tone-success', 'tone-amber');
+        el.classList.remove('tone-success', 'tone-amber', 'tone-danger');
         if (tone === 'success') el.classList.add('tone-success');
         else if (tone === 'amber') el.classList.add('tone-amber');
+        else if (tone === 'danger') el.classList.add('tone-danger');
         el.classList.add('is-open');
         toastTimerId = setTimeout(() => {
             el.classList.remove('is-open');
@@ -140,11 +168,12 @@
         const canSaveLoad = !state.isAnimating && !globallyDisabled;
         const activeLayer = App.layers.getActiveLayer();
         const areAnyLayersDrawable = App.utils.hasDrawableStrokes();
+        const hasVisibleDrawable = App.utils.hasVisibleDrawableStrokes();
         const canDeleteLayer = state.layers.length > 1;
         const canDeleteStyle = App.sketchStyles.length > 1;
 
         d.newCanvasBtn.disabled = globallyDisabled || state.isAnimating;
-        d.saveBtn.disabled = !canSaveLoad || !areAnyLayersDrawable;
+        d.saveBtn.disabled = !canSaveLoad;
         d.loadBtn.disabled = !canSaveLoad;
         d.clearBtn.disabled = globallyDisabled || !activeLayer || state.isAnimating;
         d.backgroundColorPicker.disabled = globallyDisabled || state.isAnimating;
@@ -156,7 +185,29 @@
         if (state.isAnimating && state.shapeTool?.pickerOpen && App.shapes?.toggleShapePicker) {
             App.shapes.toggleShapePicker(false);
         }
+        if (state.isAnimating && state.shapeTool?.fillOpen && App.shapes?.toggleFillPopover) {
+            App.shapes.toggleFillPopover(false);
+        }
+        if (state.isAnimating && App.pathEditor?.toggleFillPopover) {
+            App.pathEditor.toggleFillPopover(false);
+        }
+        if (d.shapeFillBtn) d.shapeFillBtn.disabled = globallyDisabled || state.isAnimating;
+        if (d.brushFillColorInput) d.brushFillColorInput.disabled = globallyDisabled || state.isAnimating;
+        if (d.brushFillAlphaSlider) d.brushFillAlphaSlider.disabled = globallyDisabled || state.isAnimating;
+        if (d.brushFillInvertBtn) d.brushFillInvertBtn.disabled = globallyDisabled || state.isAnimating || (state.brushFillMode || 'stroke') === 'stroke';
+        if (d.brushFillModeGroup) {
+            d.brushFillModeGroup.querySelectorAll('button').forEach((b) => { b.disabled = globallyDisabled || state.isAnimating; });
+        }
         d.brushSizeSlider.disabled = globallyDisabled || state.isAnimating;
+        if (d.brushOptionsBtn) d.brushOptionsBtn.disabled = globallyDisabled || state.isAnimating;
+        if (state.isAnimating && d.brushOptionsPopover && d.brushOptionsPopover.classList.contains('is-open')) {
+            setPopoverOpen(d.brushOptionsPopover, false, 'flex');
+            if (d.brushOptionsBtn) {
+                d.brushOptionsBtn.classList.remove('active');
+                d.brushOptionsBtn.setAttribute('aria-expanded', 'false');
+            }
+        }
+        if (d.brushSmoothSlider) d.brushSmoothSlider.disabled = globallyDisabled || state.isAnimating;
         d.eraserSizeSlider.disabled = globallyDisabled || state.isAnimating;
         if (d.shapeSizeSlider) d.shapeSizeSlider.disabled = globallyDisabled || state.isAnimating;
         if (d.shapePickerToggleBtn) d.shapePickerToggleBtn.disabled = globallyDisabled || state.isAnimating;
@@ -169,9 +220,11 @@
         if (d.toolEyedropperBtn) d.toolEyedropperBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.toolShapeBtn) d.toolShapeBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.refImageBtn) d.refImageBtn.disabled = globallyDisabled || state.isAnimating;
+        if (d.importSvgBtn) d.importSvgBtn.disabled = globallyDisabled || state.isAnimating;
         const refHudLocked = globallyDisabled || state.isAnimating;
         if (d.refToggleBtn) d.refToggleBtn.disabled = refHudLocked;
         if (d.refOpacitySlider) d.refOpacitySlider.disabled = refHudLocked;
+        if (d.refAutoTraceBtn) d.refAutoTraceBtn.disabled = refHudLocked;
         if (d.refEditBtn) d.refEditBtn.disabled = refHudLocked;
         if (d.refSettingsBtn) d.refSettingsBtn.disabled = refHudLocked;
         if (d.refClearBtn) d.refClearBtn.disabled = refHudLocked;
@@ -189,7 +242,7 @@
         d.addLayerBtn.disabled = globallyDisabled || state.isAnimating;
         if (d.layerList) {
             const lockInline = globallyDisabled || state.isAnimating;
-            d.layerList.querySelectorAll('.layer-action-btn, .layer-inline-opacity-slider').forEach((el) => {
+            d.layerList.querySelectorAll('.layer-action-btn, .layer-inline-opacity-slider, .layer-blend-select').forEach((el) => {
                 el.disabled = lockInline;
             });
         }
@@ -218,7 +271,7 @@
         }
 
         const exportFmt = d.exportFormatSelect?.value || state.exportFormat || 'frames';
-        const isLoopOnlyFormat = exportFmt === 'spritesheet' || exportFmt === 'apng' || exportFmt === 'svg';
+        const isLoopOnlyFormat = exportFmt === 'spritesheet' || exportFmt === 'spritesheet-json' || exportFmt === 'apng' || exportFmt === 'svg';
         const isNoAlphaFormat = exportFmt === 'mp4';
         d.exportDurationInput.disabled = globallyDisabled || state.isAnimating || isLoopOnlyFormat;
         if (d.exportTransparentBtn) d.exportTransparentBtn.disabled = globallyDisabled || state.isAnimating || isNoAlphaFormat;
@@ -237,8 +290,13 @@
 
         d.viewModeDrawingBtn.disabled = globallyDisabled || state.isAnimating;
         d.viewModePreviewBtn.disabled = globallyDisabled || state.isAnimating;
-        d.previewFramePrevBtn.disabled = globallyDisabled || state.isAnimating || state.previewFrameIndex <= 1;
-        d.previewFrameNextBtn.disabled = globallyDisabled || state.isAnimating || state.previewFrameIndex >= Math.max(1, state.loopFrames || 4);
+        const previewFrameLocked = globallyDisabled || state.isAnimating || !state.isStylePreviewMode;
+        if (d.previewFrameControls) {
+            d.previewFrameControls.classList.toggle('is-disabled', previewFrameLocked);
+            d.previewFrameControls.setAttribute('aria-disabled', String(previewFrameLocked));
+        }
+        d.previewFramePrevBtn.disabled = previewFrameLocked || state.previewFrameIndex <= 1;
+        d.previewFrameNextBtn.disabled = previewFrameLocked || state.previewFrameIndex >= Math.max(1, state.loopFrames || 4);
 
         const canExport = App.exporter?.hasExportableContent ? App.exporter.hasExportableContent() : areAnyLayersDrawable;
         const setAnimLabel = (text) => {
@@ -251,11 +309,13 @@
             setAnimLabel('Stop Animation');
             d.animateDrawingBtn.classList.add('is-animating');
             if (d.exportBtn) d.exportBtn.disabled = true;
+            if (d.copySvgBtn) d.copySvgBtn.disabled = true;
         } else {
             setAnimLabel('Start Animation');
             d.animateDrawingBtn.classList.remove('is-animating');
-            d.animateDrawingBtn.disabled = globallyDisabled || !areAnyLayersDrawable;
+            d.animateDrawingBtn.disabled = globallyDisabled || !hasVisibleDrawable;
             if (d.exportBtn) d.exportBtn.disabled = globallyDisabled || !canExport;
+            if (d.copySvgBtn) d.copySvgBtn.disabled = globallyDisabled || !canExport;
         }
     }
 
@@ -354,14 +414,18 @@
         if (d.toolHandBtn) d.toolHandBtn.addEventListener('click', () => App.drawing.switchTool('hand'));
         if (d.toolEyedropperBtn) d.toolEyedropperBtn.addEventListener('click', () => App.drawing.switchTool('eyedropper'));
 
-        // Reference Tracing Image Overlay (excluded from exports)
+        // Reference Tracing Image Overlay & Auto-Trace (excluded from exports)
         App.reference.bindEvents();
+        App.autoTrace?.init?.();
 
         // Path Editor Tool (edit nodes, density, add/delete & connect paths)
         App.pathEditor.bindEvents();
 
         // Shape Tool (prepared vector shapes with live preview)
         App.shapes?.bindEvents?.();
+
+        // SVG Import (upload, drop, or Ctrl+V raw SVG as editable boiling strokes)
+        App.svgImport?.bindEvents?.();
 
         // Color Palette Popover (Studio, Neon, Pastel, Ink + Pinned colors)
         App.drawing.bindColorPaletteEvents();
@@ -426,7 +490,6 @@
             state.currentBrushSize = parseInt(e.target.value, 10);
             d.brushSizeValueSpan.textContent = state.currentBrushSize;
             App.utils.updateBrushPreviewDot();
-            App.shapes?.syncShapeDrawerUI?.();
             if (state.currentTool === 'brush' && d.customCursor.style.display !== 'none') {
                 App.drawing.updateCustomCursor(
                     parseFloat(d.customCursor.style.left),
@@ -435,6 +498,64 @@
                 );
             }
         });
+        const setBrushOptionsOpen = (open) => {
+            if (!d.brushOptionsPopover || !d.brushOptionsBtn) return;
+            const next = state.isAnimating ? false : Boolean(open);
+            setPopoverOpen(d.brushOptionsPopover, next, 'flex');
+            d.brushOptionsBtn.classList.toggle('active', next);
+            d.brushOptionsBtn.setAttribute('aria-expanded', String(next));
+        };
+        if (d.brushOptionsBtn && d.brushOptionsPopover) {
+            d.brushOptionsBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setBrushOptionsOpen(!d.brushOptionsPopover.classList.contains('is-open'));
+            });
+            document.addEventListener('pointerdown', (e) => {
+                if (!d.brushOptionsPopover.classList.contains('is-open')) return;
+                if (d.brushOptionsPopover.contains(e.target) || d.brushOptionsBtn.contains(e.target)) return;
+                setBrushOptionsOpen(false);
+            });
+        }
+        if (d.brushSmoothSlider) {
+            d.brushSmoothSlider.addEventListener('input', (e) => {
+                if (state.isAnimating) return;
+                const val = parseInt(e.target.value, 10);
+                state.brushSmoothing = isNaN(val) ? 0 : Math.max(0, Math.min(100, val));
+                if (d.brushSmoothValueSpan) d.brushSmoothValueSpan.textContent = String(state.brushSmoothing);
+                App.drawing.syncBrushFillUI();
+            });
+        }
+        if (d.brushFillModeGroup) {
+            d.brushFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    if (state.isAnimating) return;
+                    state.brushFillMode = btn.dataset.fillMode || 'stroke';
+                    App.drawing.syncBrushFillUI();
+                });
+            });
+        }
+        if (d.brushFillColorInput) {
+            const onBrushFillColor = (e) => {
+                state.brushFillColor = e.target.value;
+            };
+            d.brushFillColorInput.addEventListener('input', onBrushFillColor);
+            d.brushFillColorInput.addEventListener('change', onBrushFillColor);
+        }
+        if (d.brushFillAlphaSlider) {
+            d.brushFillAlphaSlider.addEventListener('input', (e) => {
+                const pct = Math.max(5, Math.min(100, parseInt(e.target.value, 10) || 100));
+                state.brushFillAlpha = pct / 100;
+                App.drawing.syncBrushFillUI();
+            });
+        }
+        if (d.brushFillInvertBtn) {
+            d.brushFillInvertBtn.addEventListener('click', () => {
+                if (state.isAnimating || state.brushFillMode === 'stroke') return;
+                state.brushFillInverted = !state.brushFillInverted;
+                App.drawing.syncBrushFillUI();
+            });
+        }
+        App.drawing.syncBrushFillUI();
         d.eraserSizeSlider.addEventListener('input', (e) => {
             if (state.isAnimating) return;
             state.currentEraserSize = parseInt(e.target.value, 10);
@@ -455,6 +576,7 @@
                 state.pressureEnabled = !state.pressureEnabled;
                 d.pressureToggleBtn.classList.toggle('active', state.pressureEnabled);
                 d.pressureToggleBtn.setAttribute('aria-pressed', String(state.pressureEnabled));
+                App.drawing.syncBrushFillUI();
             });
         }
         let bgColorFxTimerId = null;
@@ -488,13 +610,18 @@
             flushBgColorPreview(true);
         });
         d.colorPicker.addEventListener('input', (e) => {
-            if (!state.isAnimating) {
-                App.drawing.setInkColor(e.target.value, false);
+            if (state.isAnimating) return;
+            App.drawing.setInkColor(e.target.value, false);
+            if (state.currentTool === 'pathEditor' && state.pathEditor?.mode !== 'connect' && state.pathEditor?.selectedStrokeIdx >= 0) {
+                App.pathEditor?.previewSelectedPathColor?.(e.target.value);
             }
         });
         d.colorPicker.addEventListener('change', (e) => {
-            if (!state.isAnimating) {
-                App.drawing.pushRecentColor(e.target.value);
+            if (state.isAnimating) return;
+            App.drawing.pushRecentColor(e.target.value);
+            if (state.currentTool === 'pathEditor' && state.pathEditor?.mode !== 'connect' && state.pathEditor?.selectedStrokeIdx >= 0) {
+                App.pathEditor?.previewSelectedPathColor?.(e.target.value);
+                App.pathEditor?.finishColorSession?.(true);
             }
         });
         d.clearBtn.addEventListener('click', App.drawing.clearActiveLayer);
@@ -518,6 +645,11 @@
             if (action) action();
         });
         d.cancelNewCanvasBtn.addEventListener('click', App.persistence.hideNewCanvasModal);
+        if (d.loadFromNewModalBtn) {
+            d.loadFromNewModalBtn.addEventListener('click', () => {
+                App.persistence.triggerLoadFile();
+            });
+        }
         d.modalOverlay.addEventListener('click', App.persistence.hideNewCanvasModal);
         d.resolutionTypeRadios.forEach((radio) => {
             radio.addEventListener('change', App.persistence.handleResolutionTypeChange);
@@ -548,6 +680,7 @@
         d.previewFramePrevBtn.addEventListener('click', () => App.animation.stepPreviewFrame(-1));
         d.previewFrameNextBtn.addEventListener('click', () => App.animation.stepPreviewFrame(1));
         if (d.exportBtn) d.exportBtn.addEventListener('click', App.exporter.handleExport);
+        if (d.copySvgBtn) d.copySvgBtn.addEventListener('click', () => App.exporter.handleCopyEmbeddableSvg());
         if (d.exportFormatSelect) {
             d.exportFormatSelect.addEventListener('change', (e) => {
                 state.exportFormat = e.target.value;
@@ -577,12 +710,8 @@
             state.currentAnimationFPS = v;
             App.styleEditor.updateTimelineSummary();
             App.styleEditor.updateParamResetButtons();
-            if (state.isAnimating) {
-                clearInterval(state.animationIntervalId);
-                state.animationIntervalId = setInterval(() => {
-                    state.animationFrameCounter = (state.animationFrameCounter + 1) % Math.max(1, state.loopFrames || 4);
-                    App.renderer.renderAnimationFrame(App.ctx, state.animationFrameCounter);
-                }, 1000 / state.currentAnimationFPS);
+            if (state.isAnimating && App.animation?.restartIntervalIfRunning) {
+                App.animation.restartIntervalIfRunning();
             }
             App.persistence.scheduleAutosave();
         });
@@ -598,18 +727,29 @@
             }
             App.persistence.scheduleAutosave();
         });
-        d.boilSeedInput.addEventListener('input', (e) => {
+        const commitBoilSeed = (isFinal = false) => {
             if (state.isAnimating) return;
-            let nextSeed = parseInt(e.target.value, 10);
-            if (isNaN(nextSeed)) return;
+            const raw = String(d.boilSeedInput.value ?? '').trim();
+            if (!raw) {
+                if (isFinal) d.boilSeedInput.value = state.boilSeed;
+                return;
+            }
+            let nextSeed = parseInt(raw, 10);
+            if (isNaN(nextSeed)) {
+                if (isFinal) d.boilSeedInput.value = state.boilSeed;
+                return;
+            }
             nextSeed = Math.min(99999, Math.max(1, nextSeed));
-            d.boilSeedInput.value = nextSeed;
+            if (isFinal) d.boilSeedInput.value = nextSeed;
             if (nextSeed === state.boilSeed) return;
             state.boilSeed = nextSeed;
             App.styleEditor.updateParamResetButtons();
             App.animation.refreshStylePreviewIfActive();
             App.persistence.scheduleAutosave();
-        });
+        };
+        d.boilSeedInput.addEventListener('input', () => commitBoilSeed(false));
+        d.boilSeedInput.addEventListener('change', () => commitBoilSeed(true));
+        d.boilSeedInput.addEventListener('blur', () => commitBoilSeed(true));
         d.reseedBoilBtn.addEventListener('click', () => {
             if (state.isAnimating) return;
             state.boilSeed = Math.floor(Math.random() * 99999) + 1;
@@ -630,7 +770,7 @@
         d.canvas.addEventListener('pointercancel', App.drawing.stopDrawing);
         d.canvas.addEventListener('pointerleave', () => {
             if (!state.isDrawing && !state.isErasing) {
-                App.drawing.hideCustomCursor();
+                App.drawing.setCanvasPointerOutside();
             }
         });
 
@@ -678,6 +818,28 @@
             const tag = activeEl?.tagName;
             const isRangeFocused = tag === 'INPUT' && activeEl.type === 'range';
 
+            // Accessibility: Trap Tab focus inside whichever modal dialog is open
+            if (e.key === 'Tab') {
+                const openModalEl = getActiveOpenModal();
+                if (openModalEl) {
+                    const focusables = getFocusableElements(openModalEl);
+                    if (focusables.length > 0) {
+                        const first = focusables[0];
+                        const last = focusables[focusables.length - 1];
+                        if (e.shiftKey) {
+                            if (activeEl === first || !openModalEl.contains(activeEl)) {
+                                e.preventDefault();
+                                last.focus();
+                            }
+                        } else if (activeEl === last || !openModalEl.contains(activeEl)) {
+                            e.preventDefault();
+                            first.focus();
+                        }
+                    }
+                    return;
+                }
+            }
+
             if (isModalOpen(d.helpModal)) {
                 if (e.key === 'Escape' || (e.key === '?' && !isTextInputFocused())) {
                     e.preventDefault();
@@ -695,9 +857,31 @@
                 App.shapes.toggleShapePicker(false);
                 return;
             }
+            if (state.shapeTool?.fillOpen && e.key === 'Escape') {
+                e.preventDefault();
+                App.shapes.toggleFillPopover(false);
+                return;
+            }
+            if (d.pathFillPopover?.classList.contains('is-open') && e.key === 'Escape') {
+                e.preventDefault();
+                App.pathEditor?.toggleFillPopover?.(false);
+                return;
+            }
+            if (isModalOpen(d.autoTraceModal)) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    App.autoTrace?.closeModal?.();
+                }
+                return;
+            }
             if (state.paletteOpen && e.key === 'Escape') {
                 e.preventDefault();
                 App.drawing.toggleColorPalette(false);
+                return;
+            }
+            if (d.brushOptionsPopover?.classList.contains('is-open') && e.key === 'Escape') {
+                e.preventDefault();
+                setBrushOptionsOpen(false);
                 return;
             }
             if (isModalOpen(d.confirmModal)) {
@@ -725,6 +909,16 @@
                     e.preventDefault();
                     showHelpModal();
                     return;
+                }
+                return;
+            }
+            if (isModalOpen(d.svgImportModal)) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    App.svgImport?.hideImportModal?.();
+                } else if (e.key === 'Enter' && tag !== 'SELECT') {
+                    e.preventDefault();
+                    App.svgImport?.commitPendingImport?.();
                 }
                 return;
             }
@@ -810,7 +1004,9 @@
                     }
                 } else if (e.key === '[' || e.key === ']') {
                     const delta = e.key === '[' ? -2 : 2;
-                    const activeSlider = state.currentTool === 'eraser' ? d.eraserSizeSlider : d.brushSizeSlider;
+                    const activeSlider = state.currentTool === 'eraser'
+                        ? d.eraserSizeSlider
+                        : (state.currentTool === 'shape' && d.shapeSizeSlider ? d.shapeSizeSlider : d.brushSizeSlider);
                     const min = parseInt(activeSlider.min, 10);
                     const max = parseInt(activeSlider.max, 10);
                     const current = parseInt(activeSlider.value, 10);
@@ -875,6 +1071,7 @@
         App.styleEditor.updateDeleteButtonStyle();
         App.layers.populateLayerList();
         setControlsDisabled(false);
+        App.animation.updatePreviewFrameLabel();
         App.drawing.switchTool('brush');
         syncSlidingPill(d.viewModeSegmentedControl, '.seg-btn.active', true);
     }

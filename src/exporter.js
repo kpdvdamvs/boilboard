@@ -11,8 +11,49 @@
         return App.dom.exportFormatSelect?.value || App.state.exportFormat || 'frames';
     }
 
+    function notifyExportError(message) {
+        if (App.ui?.showToast) {
+            App.ui.showToast(message, 'danger', 3800);
+        } else {
+            console.error(message);
+        }
+    }
+
+    function escapeXmlAttr(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function validateExportDuration(fps) {
+        const raw = (App.dom.exportDurationInput?.value ?? '').trim();
+        const duration = Number(raw);
+        if (!raw || !Number.isFinite(duration) || !Number.isInteger(duration) || duration < 1 || duration > 60) {
+            notifyExportError('Export duration must be a whole number from 1 to 60 seconds.');
+            App.dom.exportDurationInput?.focus?.();
+            return null;
+        }
+        const safeFps = Number(fps);
+        if (!Number.isFinite(safeFps) || safeFps < 1 || safeFps > 60) {
+            notifyExportError('Invalid animation FPS.');
+            return null;
+        }
+        const totalFrames = duration * safeFps;
+        if (!Number.isFinite(totalFrames) || totalFrames <= 0) {
+            notifyExportError('Invalid duration or FPS.');
+            return null;
+        }
+        return { duration, fps: safeFps, totalFrames };
+    }
+
     function layerHasStrokes(layer) {
-        return Boolean(layer && Array.isArray(layer.layerHistory) && layer.layerHistory.length > 0);
+        return Boolean(
+            layer
+            && Array.isArray(layer.layerHistory)
+            && layer.layerHistory.some((stroke) => stroke && Array.isArray(stroke.points) && stroke.points.length > 1)
+        );
     }
 
     // Resolves the export jobs based on selected scope:
@@ -75,6 +116,7 @@
 
     function setExportButtonsBusy(busy) {
         if (App.dom.exportBtn) App.dom.exportBtn.disabled = busy;
+        if (App.dom.copySvgBtn) App.dom.copySvgBtn.disabled = busy;
         if (App.dom.exportFormatSelect) App.dom.exportFormatSelect.disabled = busy;
         if (App.dom.exportScopeSelect) App.dom.exportScopeSelect.disabled = busy;
     }
@@ -82,8 +124,9 @@
     function refreshExportButtonsAvailability() {
         const isLocked = App.state.isAnimating || !hasExportableContent();
         if (App.dom.exportBtn) App.dom.exportBtn.disabled = isLocked;
+        if (App.dom.copySvgBtn) App.dom.copySvgBtn.disabled = isLocked;
         const fmt = getExportFormat();
-        const isLoopOnly = fmt === 'spritesheet' || fmt === 'apng' || fmt === 'svg';
+        const isLoopOnly = fmt === 'spritesheet' || fmt === 'spritesheet-json' || fmt === 'apng' || fmt === 'svg';
         const isNoAlpha = fmt === 'mp4';
         if (App.dom.exportDurationInput) {
             App.dom.exportDurationInput.disabled = App.state.isAnimating || isLoopOnly;
@@ -167,6 +210,9 @@
     }
 
     async function encodeVideoBlobForJob(job, totalFrames, fps, fillBg, format = 'webm', statusPrefix = '') {
+        if (!Number.isFinite(totalFrames) || totalFrames <= 0 || !Number.isFinite(fps) || fps <= 0) {
+            throw new Error('Invalid duration or FPS.');
+        }
         // H.264 MP4 requires even width/height; pad by 1px if user created an odd custom canvas size
         const rawW = App.dom.canvas.width;
         const rawH = App.dom.canvas.height;
@@ -362,16 +408,87 @@
         return buildApngFromPngBuffers(pngBuffers, exportCanvas.width, exportCanvas.height, fps);
     }
 
-    // --- True Vector Animated SVG Recorder (Canvas2D Proxy + CSS @keyframes loop) ---
+    // --- True Vector Animated SVG Recorder (Optimized Path-Batching Canvas2D Proxy + CSS @keyframes) ---
+
+    const SVG_SIZE_WARN_BYTES = 2 * 1024 * 1024;
+
+    function formatByteSize(bytes) {
+        if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+        if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+        return `${bytes} B`;
+    }
 
     function createSvgRecordingContext(width, height) {
-        const fmt = (n) => Number(n.toFixed(1));
-        const fmtAlpha = (n) => Number(n.toFixed(2));
+        let pixelGrid = 1;
+        const fmt = (n) => {
+            const snapped = pixelGrid > 1 ? Math.round(n / pixelGrid) * pixelGrid : n;
+            const r = Math.round(snapped * 10) / 10;
+            if (Object.is(r, -0) || r === 0) return '0';
+            const s = String(r);
+            return s.startsWith('0.') ? s.slice(1) : (s.startsWith('-0.') ? '-' + s.slice(2) : s);
+        };
+        const fmtAlpha = (n) => {
+            const r = Math.round(n * 100) / 100;
+            if (r <= 0) return '0';
+            if (r >= 1) return '1';
+            const s = String(r);
+            return s.startsWith('0.') ? s.slice(1) : s;
+        };
         const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
         const stateStack = [];
         const defs = new Map();
         let elements = [];
         let pathCmds = [];
+        let pendingBatch = null;
+        let speckBuckets = null;
+        let clipCounter = 0;
+
+        const flushSpecks = () => {
+            if (!speckBuckets || speckBuckets.size === 0) return;
+            for (const { attrs, dParts } of speckBuckets.values()) {
+                elements.push(`<path d="${dParts.join('')}"${attrs}/>`);
+            }
+            speckBuckets.clear();
+        };
+
+        const flushBatch = () => {
+            flushSpecks();
+            if (!pendingBatch) return;
+            elements.push(`<path d="${pendingBatch.dParts.join('')}"${pendingBatch.attrs}/>`);
+            pendingBatch = null;
+        };
+
+        const appendSpeck = (color, alphaVal, filt, dStr) => {
+            if (pendingBatch) {
+                elements.push(`<path d="${pendingBatch.dParts.join('')}"${pendingBatch.attrs}/>`);
+                pendingBatch = null;
+            }
+            if (!speckBuckets) speckBuckets = new Map();
+            // Quantize micro-speck opacity into 0.12 steps so thousands of grain/stipple specks merge cleanly
+            const qAlpha = Math.max(0.08, Math.min(1, Math.round(alphaVal * 8) / 8));
+            const opStr = qAlpha < 0.999 ? fmtAlpha(qAlpha) : '';
+            const opAttr = opStr ? ` fill-opacity="${opStr}"` : '';
+            const key = `${color}|${opStr}|${filt}`;
+            let bucket = speckBuckets.get(key);
+            if (!bucket) {
+                bucket = { attrs: ` fill="${color}"${opAttr}${filt}`, dParts: [] };
+                speckBuckets.set(key, bucket);
+            }
+            bucket.dParts.push(dStr);
+        };
+
+        const appendToBatch = (key, attrs, dStr) => {
+            if (!dStr) return;
+            flushSpecks();
+            if (pendingBatch && pendingBatch.key === key) {
+                pendingBatch.dParts.push(dStr);
+                return;
+            }
+            if (pendingBatch) {
+                elements.push(`<path d="${pendingBatch.dParts.join('')}"${pendingBatch.attrs}/>`);
+            }
+            pendingBatch = { key, attrs, dParts: [dStr] };
+        };
 
         const ctx = {
             canvas: { width, height },
@@ -394,25 +511,105 @@
                     lineJoin: this.lineJoin,
                     globalAlpha: this.globalAlpha,
                     shadowBlur: this.shadowBlur,
-                    shadowColor: this.shadowColor
+                    shadowColor: this.shadowColor,
+                    hasClip: false
                 });
             },
             restore() {
                 const prev = stateStack.pop();
-                if (prev) Object.assign(this, prev);
+                if (prev) {
+                    if (prev.hasClip) {
+                        flushBatch();
+                        elements.push('</g>');
+                    }
+                    this.fillStyle = prev.fillStyle;
+                    this.strokeStyle = prev.strokeStyle;
+                    this.lineWidth = prev.lineWidth;
+                    this.lineCap = prev.lineCap;
+                    this.lineJoin = prev.lineJoin;
+                    this.globalAlpha = prev.globalAlpha;
+                    this.shadowBlur = prev.shadowBlur;
+                    this.shadowColor = prev.shadowColor;
+                }
             },
-            beginLayerGroup(opacity) {
-                elements.push(`<g opacity="${fmtAlpha(opacity)}">`);
+            clip(fillRule = 'nonzero') {
+                if (pathCmds.length === 0) return;
+                flushBatch();
+                const clipId = `cp_${++clipCounter}`;
+                const ruleAttr = fillRule === 'evenodd' ? ' clip-rule="evenodd"' : '';
+                defs.set(clipId, `<clipPath id="${clipId}"><path d="${pathCmds.join('')}"${ruleAttr}/></clipPath>`);
+                elements.push(`<g clip-path="url(#${clipId})">`);
+                if (stateStack.length > 0) {
+                    stateStack[stateStack.length - 1].hasClip = true;
+                }
+            },
+            beginLayerGroup(opacity = 1, transformStr = '', blendMode = 'source-over', layerStyle = null) {
+                flushBatch();
+                const attrs = [];
+                if (typeof opacity === 'number' && opacity < 0.99) {
+                    attrs.push(`opacity="${fmtAlpha(opacity)}"`);
+                }
+                if (transformStr) {
+                    attrs.push(`transform="${esc(transformStr)}"`);
+                }
+                if (blendMode && blendMode !== 'source-over') {
+                    attrs.push(`style="mix-blend-mode:${esc(blendMode)}"`);
+                }
+                const nextPix = (layerStyle && (layerStyle.pixelSize ?? 1) > 1) ? Math.max(1, Math.round(layerStyle.pixelSize)) : 1;
+                pixelGrid = nextPix;
+                if (pixelGrid > 1) {
+                    attrs.push('shape-rendering="crispEdges"');
+                }
+                if (layerStyle) {
+                    const rimW = Math.max(0, Math.min(24, Math.round(layerStyle.cutoutWidth ?? 0)));
+                    const sx = Math.round(layerStyle.shadowX ?? 0);
+                    const sy = Math.round(layerStyle.shadowY ?? 0);
+                    const sBlur = Math.max(0, Math.round(layerStyle.shadowBlur ?? 0));
+                    const sAlpha = Math.max(0, Math.min(1, Number(layerStyle.shadowAlpha ?? 0.35)));
+                    const hasShadow = sAlpha > 0.01 && (sBlur > 0 || sx !== 0 || sy !== 0);
+                    if (rimW > 0 || hasShadow) {
+                        const rimCol = String(layerStyle.cutoutColor || '#ffffff').toLowerCase();
+                        const shadCol = String(layerStyle.shadowColor || '#000000').toLowerCase();
+                        const fKey = `lf_${rimW}_${rimCol.slice(1)}_${sx}_${sy}_${sBlur}_${shadCol.slice(1)}_${Math.round(sAlpha * 100)}`.replace(/-/g, 'm');
+                        if (!defs.has(fKey)) {
+                            const steps = [];
+                            if (rimW > 0) {
+                                steps.push(`<feMorphology in="SourceAlpha" operator="dilate" radius="${rimW}" result="rimMask"/>`);
+                                steps.push(`<feFlood flood-color="${esc(rimCol)}" flood-opacity="1" result="rimFlood"/>`);
+                                steps.push(`<feComposite in="rimFlood" in2="rimMask" operator="in" result="rimOut"/>`);
+                            }
+                            if (hasShadow) {
+                                const srcRef = rimW > 0 ? 'rimOut' : 'SourceGraphic';
+                                steps.push(`<feDropShadow in="${srcRef}" dx="${sx}" dy="${sy}" stdDeviation="${fmt(sBlur * 0.5)}" flood-color="${esc(shadCol)}" flood-opacity="${fmtAlpha(sAlpha)}" result="shadOut"/>`);
+                                if (rimW > 0) {
+                                    steps.push('<feMerge><feMergeNode in="shadOut"/><feMergeNode in="rimOut"/><feMergeNode in="SourceGraphic"/></feMerge>');
+                                } else {
+                                    steps.push('<feMerge><feMergeNode in="shadOut"/><feMergeNode in="SourceGraphic"/></feMerge>');
+                                }
+                            } else {
+                                steps.push('<feMerge><feMergeNode in="rimOut"/><feMergeNode in="SourceGraphic"/></feMerge>');
+                            }
+                            defs.set(fKey, `<filter id="${fKey}" x="-25%" y="-25%" width="150%" height="150%">${steps.join('')}</filter>`);
+                        }
+                        attrs.push(`filter="url(#${fKey})"`);
+                    }
+                }
+                elements.push(attrs.length > 0 ? `<g ${attrs.join(' ')}>` : '<g>');
             },
             endLayerGroup() {
+                flushBatch();
+                pixelGrid = 1;
                 elements.push('</g>');
             },
             clearRect() {},
             fillRect(x, y, w, h) {
                 const a = Math.max(0, Math.min(1, this.globalAlpha));
-                if (a <= 0.002) return;
-                const opAttr = a < 0.999 ? ` fill-opacity="${fmtAlpha(a)}"` : '';
-                elements.push(`<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" fill="${esc(this.fillStyle)}"${opAttr}/>`);
+                if (a <= 0.002 || w <= 0 || h <= 0) return;
+                const filt = this._getFilterAttr();
+                const color = esc(this.fillStyle);
+                const fw = fmt(w);
+                const fh = fmt(h);
+                appendSpeck(color, a, filt, `M${fmt(x)} ${fmt(y)}h${fw}v${fh}h-${fw}Z`);
             },
             beginPath() {
                 pathCmds = [];
@@ -429,15 +626,32 @@
             closePath() {
                 pathCmds.push('Z');
             },
+            rect(x, y, w, h) {
+                const fw = fmt(w);
+                const fh = fmt(h);
+                pathCmds.push(`M${fmt(x)} ${fmt(y)}h${fw}v${fh}h-${fw}Z`);
+            },
             arc(x, y, r) {
                 const rSafe = Math.max(0.1, r);
-                pathCmds.push(`M${fmt(x - rSafe)} ${fmt(y)}A${fmt(rSafe)} ${fmt(rSafe)} 0 1 0 ${fmt(x + rSafe)} ${fmt(y)}A${fmt(rSafe)} ${fmt(rSafe)} 0 1 0 ${fmt(x - rSafe)} ${fmt(y)}Z`);
+                const rs = fmt(rSafe);
+                const ys = fmt(y);
+                pathCmds.push(`M${fmt(x - rSafe)} ${ys}A${rs} ${rs} 0 1 0 ${fmt(x + rSafe)} ${ys}A${rs} ${rs} 0 1 0 ${fmt(x - rSafe)} ${ys}Z`);
             },
             ellipse(x, y, rx, ry, rot = 0) {
                 const rxs = Math.max(0.1, rx);
                 const rys = Math.max(0.1, ry);
+                const cos = Math.cos(rot);
+                const sin = Math.sin(rot);
+                const x1 = x - rxs * cos;
+                const y1 = y - rxs * sin;
+                const x2 = x + rxs * cos;
+                const y2 = y + rxs * sin;
                 const deg = fmt((rot * 180) / Math.PI);
-                pathCmds.push(`M${fmt(x - rxs)} ${fmt(y)}A${fmt(rxs)} ${fmt(rys)} ${deg} 1 0 ${fmt(x + rxs)} ${fmt(y)}A${fmt(rxs)} ${fmt(rys)} ${deg} 1 0 ${fmt(x - rxs)} ${fmt(y)}Z`);
+                const rxStr = fmt(rxs);
+                const ryStr = fmt(rys);
+                const x1s = fmt(x1);
+                const y1s = fmt(y1);
+                pathCmds.push(`M${x1s} ${y1s}A${rxStr} ${ryStr} ${deg} 1 0 ${fmt(x2)} ${fmt(y2)}A${rxStr} ${ryStr} ${deg} 1 0 ${x1s} ${y1s}Z`);
             },
             _getFilterAttr() {
                 if (!this.shadowBlur || this.shadowBlur < 0.5 || !this.shadowColor || this.shadowColor === 'transparent') return '';
@@ -452,21 +666,38 @@
                 if (pathCmds.length === 0) return;
                 const a = Math.max(0, Math.min(1, this.globalAlpha));
                 if (a <= 0.002) return;
-                const opAttr = a < 0.999 ? ` stroke-opacity="${fmtAlpha(a)}"` : '';
+                const opStr = a < 0.999 ? fmtAlpha(a) : '';
+                const opAttr = opStr ? ` stroke-opacity="${opStr}"` : '';
                 const capAttr = this.lineCap && this.lineCap !== 'butt' ? ` stroke-linecap="${esc(this.lineCap)}"` : '';
                 const joinAttr = this.lineJoin && this.lineJoin !== 'miter' ? ` stroke-linejoin="${esc(this.lineJoin)}"` : '';
                 const filt = this._getFilterAttr();
-                elements.push(`<path d="${pathCmds.join('')}" fill="none" stroke="${esc(this.strokeStyle)}" stroke-width="${fmt(this.lineWidth)}"${capAttr}${joinAttr}${opAttr}${filt}/>`);
+                const color = esc(this.strokeStyle);
+                const lw = fmt(this.lineWidth);
+                const key = `S|${color}|${lw}|${capAttr}|${joinAttr}|${opStr}|${filt}`;
+                const attrs = ` fill="none" stroke="${color}" stroke-width="${lw}"${capAttr}${joinAttr}${opAttr}${filt}`;
+                appendToBatch(key, attrs, pathCmds.join(''));
             },
-            fill() {
+            fill(fillRule = 'nonzero') {
                 if (pathCmds.length === 0) return;
                 const a = Math.max(0, Math.min(1, this.globalAlpha));
                 if (a <= 0.002) return;
-                const opAttr = a < 0.999 ? ` fill-opacity="${fmtAlpha(a)}"` : '';
                 const filt = this._getFilterAttr();
-                elements.push(`<path d="${pathCmds.join('')}" fill="${esc(this.fillStyle)}"${opAttr}${filt}/>`);
+                const color = esc(this.fillStyle);
+                // Small single-primitive dot/bloom fills (stipple, splatter, watercolor blooms) bucket by quantized opacity
+                if (fillRule !== 'evenodd' && pathCmds.length === 1 && pathCmds[0].includes('A')) {
+                    appendSpeck(color, a, filt, pathCmds[0]);
+                    return;
+                }
+                const opStr = a < 0.999 ? fmtAlpha(a) : '';
+                const opAttr = opStr ? ` fill-opacity="${opStr}"` : '';
+                const ruleAttr = fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+                const key = `F|${color}|${opStr}|${ruleAttr}|${filt}`;
+                const attrs = ` fill="${color}"${opAttr}${ruleAttr}${filt}`;
+                appendToBatch(key, attrs, pathCmds.join(''));
             },
             resetFrame() {
+                pendingBatch = null;
+                if (speckBuckets) speckBuckets.clear();
                 elements = [];
                 pathCmds = [];
                 stateStack.length = 0;
@@ -475,6 +706,7 @@
                 this.shadowColor = 'transparent';
             },
             getFrameMarkup() {
+                flushBatch();
                 return elements.join('');
             },
             getDefsMarkup() {
@@ -484,10 +716,12 @@
         return ctx;
     }
 
-    function renderAnimatedSvgBlobForJob(job, fillBg, fps) {
+    function renderAnimatedSvgMarkupForJob(job, fillBg, fps, options = null) {
         const w = App.dom.canvas.width;
         const h = App.dom.canvas.height;
         const loopCount = Math.max(1, App.state.loopFrames || 4);
+        const prefix = (options && options.classPrefix) || 'bf';
+        const inlineEmbed = Boolean(options && options.inlineEmbed);
         const svgCtx = createSvgRecordingContext(w, h);
         const frameGroups = [];
         const renderOpts = {
@@ -500,39 +734,74 @@
         for (let i = 0; i < loopCount; i++) {
             svgCtx.resetFrame();
             App.renderer.renderAnimationFrame(svgCtx, i, renderOpts);
-            frameGroups.push(`<g class="bf bf-${i}">${svgCtx.getFrameMarkup()}</g>`);
+            frameGroups.push(`<g class="${prefix} ${prefix}-${i}">${svgCtx.getFrameMarkup()}</g>`);
         }
 
         const totalSec = Number((loopCount / Math.max(1, fps || 6)).toFixed(4));
         const pctPerFrame = 100 / loopCount;
         let css = '';
         if (loopCount > 1) {
-            const rules = ['.bf{visibility:hidden;}'];
+            const rules = [`.${prefix}{visibility:hidden;}`];
             for (let i = 0; i < loopCount; i++) {
                 const start = Number((i * pctPerFrame).toFixed(3));
                 const end = Number(((i + 1) * pctPerFrame).toFixed(3));
-                rules.push(`.bf-${i}{animation:bfk${i} ${totalSec}s steps(1,end) infinite;}`);
+                rules.push(`.${prefix}-${i}{animation:${prefix}k${i} ${totalSec}s steps(1,end) infinite;}`);
                 if (i === 0) {
-                    rules.push(`@keyframes bfk0{0%{visibility:visible}${end}%,100%{visibility:hidden}}`);
+                    rules.push(`@keyframes ${prefix}k0{0%{visibility:visible}${end}%,100%{visibility:hidden}}`);
                 } else if (i === loopCount - 1) {
-                    rules.push(`@keyframes bfk${i}{0%{visibility:hidden}${start}%,100%{visibility:visible}}`);
+                    rules.push(`@keyframes ${prefix}k${i}{0%{visibility:hidden}${start}%,100%{visibility:visible}}`);
                 } else {
-                    rules.push(`@keyframes bfk${i}{0%{visibility:hidden}${start}%{visibility:visible}${end}%,100%{visibility:hidden}}`);
+                    rules.push(`@keyframes ${prefix}k${i}{0%{visibility:hidden}${start}%{visibility:visible}${end}%,100%{visibility:hidden}}`);
                 }
             }
             css = `<style>${rules.join('')}</style>`;
         }
 
+        const rawBg = String(App.state.currentBackgroundColor || '#8f8f8f').trim();
+        const safeBg = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(rawBg) ? rawBg : '#8f8f8f';
         const bgRect = fillBg
-            ? `<rect width="${w}" height="${h}" fill="${App.state.currentBackgroundColor}"/>`
+            ? `<rect width="${w}" height="${h}" fill="${escapeXmlAttr(safeBg)}"/>`
             : '';
-        const svgText = `<?xml version="1.0" encoding="UTF-8"?>\n`
-            + `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
-            + `${css}${svgCtx.getDefsMarkup()}${bgRect}${frameGroups.join('')}</svg>`;
+
+        let texDefs = '';
+        let texOverlay = '';
+        const texCfg = App.state.canvasTexture;
+        if (texCfg && texCfg.type && texCfg.type !== 'none' && (texCfg.intensity ?? 0) > 0) {
+            const texAlpha = Number((((texCfg.intensity ?? 35) / 100) * 0.48).toFixed(2));
+            const patId = `${prefix}_tex`;
+            if (texCfg.type === 'scanlines') {
+                texDefs = `<pattern id="${patId}" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#050810" fill-opacity="0.45"/></pattern>`;
+            } else if (texCfg.type === 'newsprint') {
+                texDefs = `<pattern id="${patId}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="0.9" fill="#2a241e" fill-opacity="0.22"/><circle cx="4.5" cy="4.5" r="0.8" fill="#2a241e" fill-opacity="0.18"/></pattern>`;
+            } else {
+                texDefs = `<pattern id="${patId}" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M2 5L14 9M10 18L22 14M4 20L12 3" stroke="#5a4834" stroke-width="0.6" stroke-opacity="0.2" fill="none"/></pattern>`;
+            }
+            if (fillBg) {
+                texOverlay = `<rect width="${w}" height="${h}" fill="url(#${patId})" fill-opacity="${texAlpha}" pointer-events="none"/>`;
+            } else {
+                const maskId = `${prefix}_tmask`;
+                texDefs += `<mask id="${maskId}" style="mask-type:alpha">${frameGroups.join('')}</mask>`;
+                texOverlay = `<rect width="${w}" height="${h}" fill="url(#${patId})" fill-opacity="${texAlpha}" mask="url(#${maskId})" pointer-events="none"/>`;
+            }
+        }
+
+        const mergedDefs = (svgCtx.getDefsMarkup() || texDefs)
+            ? svgCtx.getDefsMarkup().replace('</defs>', `${texDefs}</defs>`) || `<defs>${texDefs}</defs>`
+            : '';
+        const prolog = inlineEmbed ? '' : '<?xml version="1.0" encoding="UTF-8"?>\n';
+        return `${prolog}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="isolation:isolate">`
+            + `${css}${mergedDefs}${bgRect}${frameGroups.join('')}${texOverlay}</svg>`;
+    }
+
+    function renderAnimatedSvgBlobForJob(job, fillBg, fps, options = null) {
+        const svgText = renderAnimatedSvgMarkupForJob(job, fillBg, fps, options);
         return new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
     }
 
     async function encodeGifBlobForJob(job, totalFrames, fps, wantsTransparent, workerScriptUrl, statusPrefix = '') {
+        if (!Number.isFinite(totalFrames) || totalFrames <= 0 || !Number.isFinite(fps) || fps <= 0) {
+            throw new Error('Invalid duration or FPS.');
+        }
         const { exportCtx } = createExportCanvas();
         const GIF_KEY_R = 1;
         const GIF_KEY_G = 254;
@@ -568,12 +837,78 @@
 
         App.dom.exportStatusOverlay.textContent = `${statusPrefix}Encoding GIF...`;
         return new Promise((resolve, reject) => {
-            gif.on('finished', (blob) => resolve(blob));
-            gif.on('abort', () => reject(new Error('GIF rendering aborted')));
+            let settled = false;
+            let watchdogId = null;
+            const cleanupWorkers = () => {
+                if (watchdogId) {
+                    clearTimeout(watchdogId);
+                    watchdogId = null;
+                }
+                const allWorkers = [
+                    ...(Array.isArray(gif.activeWorkers) ? gif.activeWorkers : []),
+                    ...(Array.isArray(gif.freeWorkers) ? gif.freeWorkers : [])
+                ];
+                allWorkers.forEach((w) => {
+                    try { w.terminate(); } catch {}
+                });
+            };
+            const fail = (err) => {
+                if (settled) return;
+                settled = true;
+                cleanupWorkers();
+                try { gif.abort(); } catch {}
+                reject(err instanceof Error ? err : new Error(String(err || 'GIF worker error')));
+            };
+            const armWatchdog = () => {
+                if (watchdogId) clearTimeout(watchdogId);
+                watchdogId = setTimeout(() => {
+                    fail(new Error('GIF encoding timed out — encoder worker stopped responding.'));
+                }, 45000);
+            };
+            const attachWorkerGuards = () => {
+                const allWorkers = [
+                    ...(Array.isArray(gif.activeWorkers) ? gif.activeWorkers : []),
+                    ...(Array.isArray(gif.freeWorkers) ? gif.freeWorkers : [])
+                ];
+                allWorkers.forEach((w) => {
+                    if (!w || w.__boilGuarded) return;
+                    w.__boilGuarded = true;
+                    w.addEventListener('error', (ev) => {
+                        ev?.preventDefault?.();
+                        fail(new Error(ev?.message || 'GIF encoder worker crashed.'));
+                    });
+                    w.addEventListener('messageerror', () => {
+                        fail(new Error('GIF encoder worker message error.'));
+                    });
+                });
+            };
+            if (typeof gif.spawnWorkers === 'function') {
+                const origSpawn = gif.spawnWorkers.bind(gif);
+                gif.spawnWorkers = function (...args) {
+                    const count = origSpawn(...args);
+                    attachWorkerGuards();
+                    return count;
+                };
+            }
+
+            gif.on('finished', (blob) => {
+                if (settled) return;
+                settled = true;
+                cleanupWorkers();
+                resolve(blob);
+            });
+            gif.on('abort', () => fail(new Error('GIF rendering aborted')));
             gif.on('progress', (p) => {
+                armWatchdog();
                 App.dom.exportStatusOverlay.textContent = `${statusPrefix}Encoding GIF... ${Math.round(p * 100)}%`;
             });
-            gif.render();
+            armWatchdog();
+            try {
+                gif.render();
+                attachWorkerGuards();
+            } catch (err) {
+                fail(err);
+            }
         });
     }
 
@@ -600,22 +935,18 @@
 
     async function handleExportFrames(scope = getExportScope()) {
         if (typeof JSZip === 'undefined') {
-            alert('Error: JSZip library not loaded. Make sure lib/jszip.min.js is available.');
+            notifyExportError('JSZip library not loaded. Make sure lib/jszip.min.js is available.');
             return;
         }
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
 
-        const duration = parseInt(App.dom.exportDurationInput.value, 10);
-        const fps = App.state.currentAnimationFPS;
-        const totalFrames = duration * fps;
-        if (totalFrames <= 0) {
-            alert('Invalid duration or FPS.');
-            return;
-        }
+        const timing = validateExportDuration(App.state.currentAnimationFPS);
+        if (!timing) return;
+        const { totalFrames } = timing;
 
         const safeName = App.utils.sanitizeFilename(App.state.currentDrawingName);
         const isSplit = scope === 'split';
@@ -662,7 +993,7 @@
             triggerDownload(zipBlob, zipFilename);
         } catch (error) {
             console.error('Export failed:', error);
-            alert(`Export failed: ${error.message || error}`);
+            notifyExportError(`Export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
@@ -674,26 +1005,22 @@
     async function handleExportVideo(scope = getExportScope(), format = 'webm') {
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
         if (typeof MediaRecorder === 'undefined' || !App.dom.canvas.captureStream) {
-            alert('Video export is not supported in this browser. Try Chrome, Edge, or Safari, or use "PNG Frames" instead.');
+            notifyExportError('Video export is not supported in this browser. Try PNG Frames instead.');
             return;
         }
         const isSplit = scope === 'split';
         if (isSplit && typeof JSZip === 'undefined') {
-            alert('Error: JSZip library is required for Split by Layer export.');
+            notifyExportError('JSZip library is required for Split by Layer export.');
             return;
         }
 
-        const duration = parseInt(App.dom.exportDurationInput.value, 10);
-        const fps = App.state.currentAnimationFPS;
-        const totalFrames = duration * fps;
-        if (totalFrames <= 0) {
-            alert('Invalid duration or FPS.');
-            return;
-        }
+        const timing = validateExportDuration(App.state.currentAnimationFPS);
+        if (!timing) return;
+        const { fps, totalFrames } = timing;
 
         const ext = format === 'mp4' ? 'mp4' : 'webm';
         const { exportStatusOverlay } = App.dom;
@@ -726,7 +1053,7 @@
             }
         } catch (error) {
             console.error(`${ext.toUpperCase()} export failed:`, error);
-            alert(`${ext.toUpperCase()} export failed: ${error.message || error}`);
+            notifyExportError(`${ext.toUpperCase()} export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
@@ -742,12 +1069,12 @@
     async function handleExportApng(scope = getExportScope()) {
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
         const isSplit = scope === 'split';
         if (isSplit && typeof JSZip === 'undefined') {
-            alert('Error: JSZip library is required for Split by Layer export.');
+            notifyExportError('JSZip library is required for Split by Layer export.');
             return;
         }
 
@@ -782,7 +1109,7 @@
             }
         } catch (error) {
             console.error('APNG export failed:', error);
-            alert(`APNG export failed: ${error.message || error}`);
+            notifyExportError(`APNG export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
@@ -794,12 +1121,12 @@
     async function handleExportSvg(scope = getExportScope()) {
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
         const isSplit = scope === 'split';
         if (isSplit && typeof JSZip === 'undefined') {
-            alert('Error: JSZip library is required for Split by Layer export.');
+            notifyExportError('JSZip library is required for Split by Layer export.');
             return;
         }
 
@@ -817,25 +1144,37 @@
             await new Promise((resolve) => setTimeout(resolve, 30));
             if (isSplit) {
                 const zip = new JSZip();
+                let totalBytes = 0;
                 for (let j = 0; j < jobs.length; j++) {
                     const job = jobs[j];
                     exportStatusOverlay.textContent = `Building SVG ${j + 1}/${jobs.length} (${job.label})...`;
                     await new Promise((resolve) => setTimeout(resolve, 0));
                     const blob = renderAnimatedSvgBlobForJob(job, fillBg, fps);
+                    totalBytes += blob.size;
                     zip.file(`${job.filenamePart}.svg`, blob);
                 }
                 exportStatusOverlay.textContent = 'Generating Zip file...';
                 const zipBlob = await zip.generateAsync({ type: 'blob' });
                 triggerDownload(zipBlob, `${safeName}_layers_svg.zip`);
+                if (totalBytes > SVG_SIZE_WARN_BYTES) {
+                    App.ui?.showToast?.(`Exported SVGs (${formatByteSize(totalBytes)} total) — high grain/stipple creates large SVGs; try APNG or WebM for web.`, 'amber', 4800);
+                } else {
+                    App.ui?.showToast?.(`Exported ${jobs.length} SVGs (${formatByteSize(totalBytes)} total)`, 'success');
+                }
             } else {
                 const job = jobs[0];
                 const blob = renderAnimatedSvgBlobForJob(job, fillBg, fps);
                 const fileName = scope === 'selected' ? `${safeName}_${job.filenamePart}.svg` : `${safeName}.svg`;
                 triggerDownload(blob, fileName);
+                if (blob.size > SVG_SIZE_WARN_BYTES) {
+                    App.ui?.showToast?.(`Exported SVG (${formatByteSize(blob.size)}) — heavy grain/stipple makes large SVGs; try APNG or WebM for smaller files.`, 'amber', 4800);
+                } else {
+                    App.ui?.showToast?.(`Exported SVG (${formatByteSize(blob.size)})`, 'success');
+                }
             }
         } catch (error) {
             console.error('SVG export failed:', error);
-            alert(`SVG export failed: ${error.message || error}`);
+            notifyExportError(`SVG export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
@@ -846,27 +1185,23 @@
 
     async function handleExportGif(scope = getExportScope()) {
         if (typeof GIF === 'undefined') {
-            alert('GIF export library (gif.js) failed to load.');
+            notifyExportError('GIF export library (gif.js) failed to load.');
             return;
         }
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
         const isSplit = scope === 'split';
         if (isSplit && typeof JSZip === 'undefined') {
-            alert('Error: JSZip library is required for Split by Layer export.');
+            notifyExportError('JSZip library is required for Split by Layer export.');
             return;
         }
 
-        const duration = parseInt(App.dom.exportDurationInput.value, 10);
-        const fps = App.state.currentAnimationFPS;
-        const totalFrames = duration * fps;
-        if (totalFrames <= 0) {
-            alert('Invalid duration or FPS.');
-            return;
-        }
+        const timing = validateExportDuration(App.state.currentAnimationFPS);
+        if (!timing) return;
+        const { fps, totalFrames } = timing;
 
         const { exportStatusOverlay } = App.dom;
         exportStatusOverlay.textContent = 'Preparing GIF export...';
@@ -901,7 +1236,7 @@
             }
         } catch (error) {
             console.error('GIF export failed:', error);
-            alert(`GIF export failed: ${error.message || error}`);
+            notifyExportError(`GIF export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
@@ -913,12 +1248,12 @@
     async function handleExportSpriteSheet(scope = getExportScope()) {
         const jobs = resolveExportJobs(scope);
         if (App.state.isAnimating || jobs.length === 0) {
-            alert('Nothing to export for the selected layer scope.');
+            notifyExportError('Nothing to export for the selected layer scope.');
             return;
         }
         const isSplit = scope === 'split';
         if (isSplit && typeof JSZip === 'undefined') {
-            alert('Error: JSZip library is required for Split by Layer export.');
+            notifyExportError('JSZip library is required for Split by Layer export.');
             return;
         }
 
@@ -953,13 +1288,156 @@
             }
         } catch (error) {
             console.error('Sprite sheet export failed:', error);
-            alert(`Sprite sheet export failed: ${error.message || error}`);
+            notifyExportError(`Sprite sheet export failed: ${error.message || error}`);
         } finally {
             exportStatusOverlay.style.display = 'none';
             App.renderer.updateCanvasView();
             App.ui.setControlsDisabled(false);
             refreshExportButtonsAvailability();
         }
+    }
+
+    function buildSpriteSheetMetadata(imageFileName, frameW, frameH, frameCount, fps) {
+        const safeFps = Math.max(1, fps || 6);
+        const durationMs = Math.round(1000 / safeFps);
+        const frames = [];
+        for (let i = 0; i < frameCount; i++) {
+            frames.push({
+                filename: `frame_${String(i + 1).padStart(4, '0')}.png`,
+                frame: { x: i * frameW, y: 0, w: frameW, h: frameH },
+                rotated: false,
+                trimmed: false,
+                spriteSourceSize: { x: 0, y: 0, w: frameW, h: frameH },
+                sourceSize: { w: frameW, h: frameH },
+                duration: durationMs
+            });
+        }
+        return {
+            frames,
+            meta: {
+                app: 'Boilboard',
+                version: '1.0',
+                image: imageFileName,
+                format: 'RGBA8888',
+                size: { w: frameW * frameCount, h: frameH },
+                scale: '1',
+                frameCount,
+                fps: safeFps,
+                loop: true
+            }
+        };
+    }
+
+    async function handleExportSpriteSheetBundle(scope = getExportScope()) {
+        if (typeof JSZip === 'undefined') {
+            notifyExportError('JSZip library is required for Sprite Sheet + JSON export.');
+            return;
+        }
+        const jobs = resolveExportJobs(scope);
+        if (App.state.isAnimating || jobs.length === 0) {
+            notifyExportError('Nothing to export for the selected layer scope.');
+            return;
+        }
+
+        const { exportStatusOverlay } = App.dom;
+        exportStatusOverlay.textContent = 'Building Sprite Sheet + JSON...';
+        exportStatusOverlay.style.display = 'block';
+        App.ui.setControlsDisabled(true);
+        setExportButtonsBusy(true);
+
+        const safeName = App.utils.sanitizeFilename(App.state.currentDrawingName);
+        const fillBg = !App.state.exportTransparentBg;
+        const loopCount = Math.max(1, App.state.loopFrames || 4);
+        const fps = Math.max(1, App.state.currentAnimationFPS || 6);
+        const fw = App.dom.canvas.width;
+        const fh = App.dom.canvas.height;
+        const isSplit = scope === 'split';
+
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            const zip = new JSZip();
+            for (let j = 0; j < jobs.length; j++) {
+                const job = jobs[j];
+                const base = isSplit
+                    ? job.filenamePart
+                    : (scope === 'selected' ? `${safeName}_${job.filenamePart}` : safeName);
+                exportStatusOverlay.textContent = isSplit
+                    ? `Packing sheet ${j + 1}/${jobs.length} (${job.label})...`
+                    : 'Rendering sprite sheet & JSON atlas...';
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                const pngBlob = await renderSpriteSheetBlobForJob(job, fillBg);
+                const pngName = `${base}_sheet.png`;
+                const jsonName = `${base}_sheet.json`;
+                const meta = buildSpriteSheetMetadata(pngName, fw, fh, loopCount, fps);
+                zip.file(pngName, pngBlob);
+                zip.file(jsonName, JSON.stringify(meta, null, 2));
+            }
+            exportStatusOverlay.textContent = 'Generating Zip bundle...';
+            const zipBlob = await zip.generateAsync({ type: 'blob' });
+            const zipFileName = isSplit
+                ? `${safeName}_layers_spritesheet.zip`
+                : `${safeName}_spritesheet.zip`;
+            triggerDownload(zipBlob, zipFileName);
+            App.ui?.showToast?.(`Exported Sprite Sheet + JSON (${loopCount}f @ ${fps} FPS)`, 'success');
+        } catch (error) {
+            console.error('Sprite sheet bundle export failed:', error);
+            notifyExportError(`Sprite Sheet + JSON export failed: ${error.message || error}`);
+        } finally {
+            exportStatusOverlay.style.display = 'none';
+            App.renderer.updateCanvasView();
+            App.ui.setControlsDisabled(false);
+            refreshExportButtonsAvailability();
+        }
+    }
+
+    async function copyTextToClipboard(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch {}
+        }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;left:-99999px;top:-99999px;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    }
+
+    async function handleCopyEmbeddableSvg(scope = getExportScope()) {
+        const effectiveScope = scope === 'split' ? 'visible' : scope;
+        const jobs = resolveExportJobs(effectiveScope);
+        if (App.state.isAnimating || jobs.length === 0) {
+            notifyExportError('Nothing drawable to copy as SVG.');
+            return null;
+        }
+        const fps = App.state.currentAnimationFPS || 6;
+        const fillBg = !App.state.exportTransparentBg;
+        const uniquePrefix = `bb${Math.random().toString(36).slice(2, 6)}`;
+        const svgMarkup = renderAnimatedSvgMarkupForJob(jobs[0], fillBg, fps, {
+            inlineEmbed: true,
+            classPrefix: uniquePrefix
+        });
+        const byteLen = new Blob([svgMarkup]).size;
+        const copied = await copyTextToClipboard(svgMarkup);
+        if (copied) {
+            if (byteLen > SVG_SIZE_WARN_BYTES) {
+                App.ui?.showToast?.(`Copied SVG (${formatByteSize(byteLen)}) — large for inline HTML; try reducing Grain/Stipple.`, 'amber', 4400);
+            } else {
+                App.ui?.showToast?.(`Copied embeddable SVG (${formatByteSize(byteLen)})`, 'success', 2600);
+            }
+        } else {
+            notifyExportError('Clipboard access was blocked by the browser. Use Export → Anim SVG instead.');
+        }
+        return svgMarkup;
     }
 
     async function handleExport() {
@@ -971,6 +1449,7 @@
         if (format === 'apng') return handleExportApng(scope);
         if (format === 'svg') return handleExportSvg(scope);
         if (format === 'spritesheet') return handleExportSpriteSheet(scope);
+        if (format === 'spritesheet-json') return handleExportSpriteSheetBundle(scope);
         return handleExportFrames(scope);
     }
 
@@ -989,7 +1468,11 @@
         handleExportApng,
         handleExportSvg,
         handleExportSpriteSheet,
+        handleExportSpriteSheetBundle,
+        handleCopyEmbeddableSvg,
+        buildSpriteSheetMetadata,
         buildApngFromPngBuffers,
+        renderAnimatedSvgMarkupForJob,
         renderAnimatedSvgBlobForJob,
         encodeApngBlobForJob,
         encodeVideoBlobForJob

@@ -14,6 +14,15 @@
         stagger: 0
     };
 
+    const LAYER_MOTION_DEFAULTS = {
+        preset: 'none', // 'none' | 'float' | 'sway' | 'pulse' | 'spin' | 'orbit'
+        amount: 14,
+        phase: 0,
+        pivot: 'layer', // 'layer' | 'bottom' | 'canvas'
+        cycles: 1,
+        reverse: false
+    };
+
     App.constants = {
         MIN_CANVAS_DIM: 100,
         MAX_CANVAS_WIDTH: 2000,
@@ -23,8 +32,10 @@
         CUSTOM_STYLES_KEY: 'boilboard_styles_v4',
         CUSTOM_PALETTE_KEY: 'boilboard_palette_v1',
         LAYER_THUMB_SIZE: 32,
+        AUTO_CLOSE_SNAP_PX: 18,
         GIF_WORKER_SCRIPT_URL: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js',
-        FX_RUNNER_DEFAULTS
+        FX_RUNNER_DEFAULTS,
+        LAYER_MOTION_DEFAULTS
     };
 
     const DEFAULT_SKETCH_STYLES = [
@@ -126,6 +137,67 @@
             glow: 0, chromatic: 0, wash: 0, stipple: 0,
             rotationVarMin: -10, rotationVarMax: 10, rotationPosition: 50,
             rotationPositionRandomSeed: 40, rotationRandomSeed: 75
+        },
+        {
+            // 10. Soy-ink Risograph print with halftone texture, offset fill & 2-color plate misregistration
+            name: 'Risograph', redraws: 1, redrawsRandomSeed: 0,
+            offsetMin: 0.2, offsetMax: 1.1, thicknessVarMin: 0.2, thicknessVarMax: 1.4,
+            alpha: 0.9, lineCap: 'round', curveAmount: 0.35, curveFrequency: 0.8,
+            curvePhaseRandomness: 0.3, smoothCurve: true, lineExtension: 0,
+            taper: 10, chisel: 0, grain: 36, breakup: 0, splatter: 0,
+            glow: 0, chromatic: 34, chromaticColorA: '#ff48b0', chromaticColorB: '#0078bf', chromaticPrintMode: true,
+            wash: 0, stipple: 0,
+            fillPattern: 'halftone', fillOffsetX: 3, fillOffsetY: -2, patternSpacing: 8, patternAngle: 15, patternSize: 52, patternBaseTint: 32, patternShimmer: false,
+            rotationVarMin: -1, rotationVarMax: 1, rotationPosition: 50,
+            rotationPositionRandomSeed: 0, rotationRandomSeed: 15
+        },
+        {
+            // 11. Bold comic outline with crisp 45-deg Ben-Day screentone halftone fills
+            name: 'Halftone Comic', redraws: 2, redrawsRandomSeed: 0,
+            offsetMin: 0.1, offsetMax: 0.8, thicknessVarMin: 0.5, thicknessVarMax: 2.0,
+            alpha: 0.96, lineCap: 'round', curveAmount: 0.3, curveFrequency: 0.7,
+            curvePhaseRandomness: 0.2, smoothCurve: true, lineExtension: 0.5,
+            taper: 30, chisel: 20, grain: 0, breakup: 0, splatter: 0,
+            glow: 0, chromatic: 0, wash: 0, stipple: 0,
+            fillPattern: 'halftone', patternSpacing: 8, patternAngle: 45, patternSize: 50, patternBaseTint: 28, patternShimmer: false,
+            rotationVarMin: -1, rotationVarMax: 1, rotationPosition: 50,
+            rotationPositionRandomSeed: 0, rotationRandomSeed: 15
+        },
+        {
+            // 12. Hand-carved woodcut & engraving print with directional cross-hatch fills
+            name: 'Woodcut Print', redraws: 2, redrawsRandomSeed: 10,
+            offsetMin: 0.2, offsetMax: 1.4, thicknessVarMin: 0.6, thicknessVarMax: 2.4,
+            alpha: 0.95, lineCap: 'round', curveAmount: 0.7, curveFrequency: 1.8,
+            curvePhaseRandomness: 0.45, smoothCurve: false, lineExtension: 1.2,
+            taper: 42, chisel: 55, grain: 32, breakup: 12, splatter: 0,
+            glow: 0, chromatic: 0, wash: 0, stipple: 0,
+            fillPattern: 'crosshatch', patternSpacing: 7, patternAngle: 35, patternSize: 56, patternBaseTint: 0, patternShimmer: false,
+            rotationVarMin: -2, rotationVarMax: 2, rotationPosition: 50,
+            rotationPositionRandomSeed: 15, rotationRandomSeed: 35
+        },
+        {
+            // 13. Die-cut layered paper art with crisp white rim & soft directional shadow
+            name: 'Paper Cutout', redraws: 1, redrawsRandomSeed: 0,
+            offsetMin: 0.1, offsetMax: 0.7, thicknessVarMin: 0, thicknessVarMax: 0.8,
+            alpha: 0.98, lineCap: 'round', curveAmount: 0.3, curveFrequency: 0.6,
+            curvePhaseRandomness: 0.15, smoothCurve: true, lineExtension: 0,
+            taper: 0, chisel: 0, grain: 0, breakup: 0, splatter: 0,
+            glow: 0, chromatic: 0, wash: 0, stipple: 0,
+            cutoutWidth: 7, cutoutColor: '#ffffff', shadowX: 5, shadowY: 7, shadowBlur: 10, shadowColor: '#000000', shadowAlpha: 0.35,
+            rotationVarMin: 0, rotationVarMax: 0, rotationPosition: 50,
+            rotationPositionRandomSeed: 0, rotationRandomSeed: 10
+        },
+        {
+            // 14. Crisp 1-Bit Macintosh / Obra Dinn ordered 4x4 Bayer pixel dither
+            name: '1-Bit Dither', redraws: 1, redrawsRandomSeed: 0,
+            offsetMin: 0.1, offsetMax: 0.9, thicknessVarMin: 0, thicknessVarMax: 1.0,
+            alpha: 0.98, lineCap: 'round', curveAmount: 0.25, curveFrequency: 0.7,
+            curvePhaseRandomness: 0.2, smoothCurve: false, lineExtension: 0,
+            taper: 0, chisel: 0, grain: 12, breakup: 0, splatter: 0,
+            glow: 0, chromatic: 0, wash: 0, stipple: 0,
+            pixelSize: 4, bayerDither: true, ditherMono: true, ditherThreshold: 132,
+            rotationVarMin: 0, rotationVarMax: 0, rotationPosition: 50,
+            rotationPositionRandomSeed: 0, rotationRandomSeed: 10
         }
     ];
 
@@ -137,6 +209,11 @@
         isErasing: false,
         currentTool: 'brush',
         currentBrushSize: 5,
+        brushSmoothing: 0,
+        brushFillMode: 'stroke', // 'stroke' | 'fill' | 'both'
+        brushFillColor: '#e63946',
+        brushFillAlpha: 1.0,
+        brushFillInverted: false,
         currentEraserSize: 12,
         eraserRadius: 6,
         pressureEnabled: true,
@@ -178,7 +255,9 @@
             rotation: 0,
             flipX: false,
             flipY: false,
-            grayscale: false
+            grayscale: false,
+            highContrast: false,
+            edgeHighlight: false
         },
         pathEditor: {
             mode: 'move', // 'move' | 'add' | 'delete' | 'connect'
@@ -195,7 +274,12 @@
             activeShapeId: 'rectangle',
             activeCategory: 'basic',
             pickerOpen: false,
-            lockAspect: false
+            lockAspect: false,
+            strokeSize: 5,
+            fillMode: 'stroke', // 'stroke' | 'fill' | 'both'
+            fillColor: '#e63946',
+            fillAlpha: 1.0,
+            fillInverted: false
         },
         straightLineOrigin: null,
         layers: [],
@@ -217,6 +301,10 @@
             loopSpace: 35,
             randomize: 0,
             stagger: 0
+        },
+        canvasTexture: {
+            type: 'none', // 'none' | 'washi' | 'watercolor' | 'newsprint' | 'scanlines'
+            intensity: 35
         },
         exportTransparentBg: false,
         exportFormat: 'frames',

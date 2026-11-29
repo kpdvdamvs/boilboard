@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Boilboard — Sketch Animation Studio</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314171f'/%3E%3Cpath d='M6 22c3.2-6.5 5.8-11.5 8.4-11.5s2.6 9 5.2 9 4.5-10.2 6.8-10.2' fill='none' stroke='%23638cff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -34,7 +35,9 @@
     <script src="src/persistence.js" defer></script>
     <script src="src/exporter.js" defer></script>
     <script src="src/reference.js" defer></script>
+    <script src="src/autoTrace.js" defer></script>
     <script src="src/pathEditor.js" defer></script>
+    <script src="src/svgImport.js" defer></script>
     <script src="src/main.js" defer></script>
 </head>
 <body>
@@ -97,8 +100,8 @@
                     <div class="help-step-card">
                         <span class="help-step-num">1</span>
                         <div>
-                            <h4>Draw &amp; Layer</h4>
-                            <p>Sketch with <strong>Brush</strong> (<kbd>B</kbd>), <strong>Shapes</strong> (<kbd>U</kbd>), or <strong>Eraser</strong> (<kbd>E</kbd>). Hold <kbd>Shift</kbd> while dragging for straight lines or 1:1 shapes, toggle <strong>Pen</strong> for stylus pressure, and stack layers with independent styles and opacity.</p>
+                            <h4>Draw, Import SVG &amp; Layer</h4>
+                            <p>Sketch with <strong>Brush</strong> (<kbd>B</kbd>) + live <strong>Smooth</strong> stabilizer and stylus <strong>Pen</strong> pressure, use <strong>Shapes</strong> (<kbd>U</kbd>), or <strong>Import SVG</strong> (click <strong>SVG</strong>, drag-and-drop, or <kbd>Ctrl+V</kbd>) to turn existing vector art into editable boiling layers.</p>
                         </div>
                     </div>
                     <div class="help-step-card">
@@ -125,8 +128,8 @@
                     <div class="help-step-card">
                         <span class="help-step-num">5</span>
                         <div>
-                            <h4>Animate &amp; Export Offline</h4>
-                            <p>Press <kbd>Enter</kbd> to play or stop animation. Toggle <strong>Alpha</strong> for transparent backgrounds (full smooth alpha in <strong>PNG Frames</strong> &amp; <strong>WebM</strong>; 1-bit binary transparency in <strong>GIF</strong>), set duration, and export completely offline.</p>
+                            <h4>Animate, Copy SVG &amp; Export Offline</h4>
+                            <p>Press <kbd>Enter</kbd> to play or stop animation. Toggle <strong>Alpha</strong> for transparent backgrounds, click <strong>Copy SVG</strong> for a one-click embeddable snippet, or export to PNG Frames, WebM, MP4, GIF, APNG, Optimized Anim SVG, Sprite Sheet, or <strong>Sprite + JSON (.zip)</strong> completely offline.</p>
                         </div>
                     </div>
                 </div>
@@ -144,7 +147,9 @@
                         <div class="help-sc-row"><span>Eyedropper color picker</span><kbd>I</kbd></div>
                         <div class="help-sc-row"><span>Shape tool</span><kbd>U</kbd></div>
                         <div class="help-sc-row"><span>Brush / Shape / Eraser size</span><span><kbd>[</kbd> <kbd>]</kbd></span></div>
-                        <div class="help-sc-row"><span>Draw straight line</span><span><kbd>Shift</kbd> + Drag</span></div>
+                        <div class="help-sc-row"><span>Straight line / 1:1 shape / 15° snap</span><span><kbd>Shift</kbd> + Drag</span></div>
+                        <div class="help-sc-row"><span>Draw shape from center</span><span><kbd>Alt</kbd> + Drag</span></div>
+                        <div class="help-sc-row"><span>Multi-select layers (Merge)</span><span><kbd>Ctrl</kbd>/<kbd>Shift</kbd> + Click</span></div>
                     </div>
 
                     <div class="help-sc-group">
@@ -162,9 +167,11 @@
                         <h4>Path Editor</h4>
                         <div class="help-sc-row"><span>Move / resize / rotate path</span><span>Drag box / handles</span></div>
                         <div class="help-sc-row"><span>Free corner / snap 15° rot</span><span><kbd>Shift</kbd> + Handle</span></div>
+                        <div class="help-sc-row"><span>Resize symmetrically from center</span><span><kbd>Alt</kbd> + Handle</span></div>
+                        <div class="help-sc-row"><span>Move whole stroke from node</span><span><kbd>Shift</kbd> + Node</span></div>
                         <div class="help-sc-row"><span>Duplicate selected path</span><span><kbd>Ctrl</kbd> + <kbd>D</kbd></span></div>
                         <div class="help-sc-row"><span>Insert node on connector</span><span>Double-Click</span></div>
-                        <div class="help-sc-row"><span>Delete selected node/path</span><kbd>Del</kbd></div>
+                        <div class="help-sc-row"><span>Delete selected node/path</span><span><kbd>Del</kbd> / <kbd>Backspace</kbd></span></div>
                         <div class="help-sc-row"><span>Nudge selected node/path</span><span><kbd>↑↓←→</kbd> / <kbd>Shift</kbd></span></div>
                         <div class="help-sc-row"><span>Finish Connect chain</span><span><kbd>Enter</kbd> / Dbl / R-Click</span></div>
                         <div class="help-sc-row"><span>Cancel / Deselect</span><kbd>Esc</kbd></div>
@@ -177,6 +184,7 @@
                         <div class="help-sc-row"><span>Free center drag (no snap)</span><span><kbd>Alt</kbd> + Drag</span></div>
                         <div class="help-sc-row"><span>Invert aspect lock</span><span><kbd>Shift</kbd> + Corner</span></div>
                         <div class="help-sc-row"><span>Exit Ref Edit mode</span><span><kbd>Esc</kbd> / <kbd>Enter</kbd></span></div>
+                        <div class="help-sc-row"><span>Paste raw SVG onto canvas</span><span><kbd>Ctrl</kbd> + <kbd>V</kbd></span></div>
                         <div class="help-sc-row"><span>Toggle Help window</span><kbd>?</kbd></div>
                     </div>
                 </div>
@@ -186,7 +194,7 @@
             <div class="help-panel" role="tabpanel" data-help-panel="styles">
                 <div class="help-fx-grid">
                     <div class="help-fx-block">
-                        <h4>Built-in Presets (9)</h4>
+                        <h4>Built-in Presets (14)</h4>
                         <ul class="help-list">
                             <li><strong>Ink Pen</strong> — Crisp calligraphic pen with tapered ends.</li>
                             <li><strong>Chisel Marker</strong> — Broad angled ribbon with thick/thin turns.</li>
@@ -197,6 +205,11 @@
                             <li><strong>Neon Glow</strong> — Luminous halo with white-hot core (best on dark BG).</li>
                             <li><strong>VHS Glitch</strong> — RGB chromatic split &amp; horizontal scan-tear jitter.</li>
                             <li><strong>Wild Splatter</strong> — Kinetic expressive lines &amp; flung ink droplets.</li>
+                            <li><strong>Risograph</strong> — Halftone + 2-color Print Mode misregistration &amp; offset fills.</li>
+                            <li><strong>Halftone Comic</strong> — Crisp ink outline with 45° Ben-Day screentone fills.</li>
+                            <li><strong>Woodcut Print</strong> — Carved chisel nib + directional cross-hatch shading.</li>
+                            <li><strong>Paper Cutout</strong> — Die-cut white sticker rim + soft directional drop shadow.</li>
+                            <li><strong>1-Bit Dither</strong> — Ordered 4×4 Bayer pixel dither for retro 1-bit art.</li>
                         </ul>
                     </div>
                     <div class="help-fx-block">
@@ -217,7 +230,8 @@
                 <div class="help-fx-block" style="margin-top: 12px;">
                     <h4>Core Style Editor Sections</h4>
                     <ul class="help-list">
-                        <li><strong>Motion &amp; Path</strong> — Animation FPS, Loop frames, Boil seed, Redraws, Path fidelity %, and Path random.</li>
+                        <li><strong>Loop · All Layers</strong> — Global Animation FPS, Loop frames, and Boil seed shared across every layer.</li>
+                        <li><strong>Motion &amp; Path</strong> — Per-layer Redraws, Redraw random, Path fidelity %, Path random, traveling <strong>FX Runner</strong>, and seamless <strong>Loop Motion</strong> (Float, Sway, Pulse, Spin, Orbit).</li>
                         <li><strong>Stroke &amp; Jitter</strong> — Opacity, Line cap (Round / Square / Pointy), Offset min/max, Weight min/max, and Line extension.</li>
                         <li><strong>Wave &amp; Curve</strong> — Smooth joins toggle, Curve amount, Curve frequency, and Phase random for organic wavy lines.</li>
                         <li><strong>Rotation</strong> — Per-segment angle jitter (Angle min/max), Pivot position %, Pivot random, and Angle random.</li>
@@ -278,10 +292,118 @@
                 </div>
                 <p id="newCanvasErrorMsg" class="t-error-msg modal-error-msg" role="alert"></p>
             </div>
+            <div class="new-modal-open-section">
+                <div class="new-modal-divider"><span>or open existing</span></div>
+                <div class="new-modal-quick-open">
+                    <button id="loadFromNewModalBtn" type="button" class="modal-load-btn" title="Open an existing .drawapp project or example file">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h207q16 0 30.5 6t25.5 17l57 57h360q17 0 28.5 11.5T880-680q0 17-11.5 28.5T840-640H447l-80-80H160v480l79-263q8-26 29.5-41.5T316-560h516q41 0 64.5 32.5T909-457l-72 240q-8 26-29.5 41.5T760-160H160Zm84-80h516l72-240H316l-72 240Zm-84-262v-218 218Zm84 262 72-240-72 240Z"/></svg>
+                        <span>Load .drawapp</span>
+                    </button>
+                    <button id="importSvgFromNewModalBtn" type="button" class="modal-load-btn" title="Import an .svg vector as editable boiling strokes">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                        <span>Import SVG</span>
+                    </button>
+                </div>
+            </div>
         </div>
         <div class="modal-actions">
-            <button id="cancelNewCanvasBtn">Cancel</button>
-            <button id="createNewCanvasBtn">Create canvas</button>
+            <button id="cancelNewCanvasBtn" type="button">Cancel</button>
+            <button id="createNewCanvasBtn" type="button">Create canvas</button>
+        </div>
+    </div>
+
+    <div id="svgImportOverlay" class="modal-overlay"></div>
+    <div id="svgImportModal" class="modal svg-import-modal" role="dialog" aria-modal="true" aria-labelledby="svgImportModalTitle">
+        <h2 id="svgImportModalTitle">Import SVG as Boiling Strokes</h2>
+        <div class="modal-content">
+            <p id="svgImportSummary" class="svg-import-summary">0 paths detected</p>
+            <div class="modal-field">
+                <label class="modal-field-label" for="svgImportLayerMode">Layer organization</label>
+                <select id="svgImportLayerMode">
+                    <option value="single">Single layer (all paths together)</option>
+                    <option value="group">Split by SVG group (&lt;g&gt;)</option>
+                    <option value="color">Split by stroke / fill color</option>
+                </select>
+            </div>
+            <div class="modal-field">
+                <label class="modal-field-label" for="svgImportStyleSelect">Starting style preset</label>
+                <select id="svgImportStyleSelect"></select>
+            </div>
+            <div class="modal-field">
+                <div class="svg-import-width-head">
+                    <label class="modal-field-label" for="svgImportWidthSlider">Stroke thickness</label>
+                    <label class="svg-import-check-inline">
+                        <input type="checkbox" id="svgImportAutoWidth" checked>
+                        <span>Auto from SVG</span>
+                    </label>
+                </div>
+                <div class="svg-import-range-row">
+                    <input type="range" id="svgImportWidthSlider" min="1" max="30" value="4" step="1" disabled>
+                    <span id="svgImportWidthValue" class="size-readout">4px</span>
+                </div>
+            </div>
+            <label class="svg-import-check-row">
+                <input type="checkbox" id="svgImportPreserveFills" checked>
+                <span>Preserve SVG fills &amp; closed shapes</span>
+            </label>
+            <label class="svg-import-check-row">
+                <input type="checkbox" id="svgImportPreviewCheck" checked>
+                <span>Switch to Style Preview after import</span>
+            </label>
+        </div>
+        <div class="modal-actions">
+            <button id="svgImportCancelBtn" type="button">Cancel</button>
+            <button id="svgImportConfirmBtn" type="button">Import SVG</button>
+        </div>
+    </div>
+
+    <div id="autoTraceOverlay" class="modal-overlay"></div>
+    <div id="autoTraceModal" class="modal auto-trace-modal" role="dialog" aria-modal="true" aria-labelledby="autoTraceModalTitle">
+        <h2 id="autoTraceModalTitle">Trace Reference to Layers</h2>
+        <div class="modal-content auto-trace-layout">
+            <div class="auto-trace-preview-col">
+                <canvas id="autoTracePreviewCanvas" width="280" height="280"></canvas>
+                <p id="autoTraceSummary" class="auto-trace-summary">Ready to trace</p>
+            </div>
+            <div class="auto-trace-controls-col">
+                <div class="modal-field">
+                    <label class="modal-field-label" for="autoTraceModeSelect">Trace mode</label>
+                    <select id="autoTraceModeSelect">
+                        <option value="contours-filled" selected>Contours + Filled Regions</option>
+                        <option value="contours">Contours Only (Ink)</option>
+                        <option value="silhouette">Bold Silhouette</option>
+                        <option value="dither-hatch">Dither / Hatch Tones</option>
+                    </select>
+                </div>
+                <div class="auto-trace-slider-field">
+                    <div class="brush-opt-head"><label for="autoTraceColorsSlider">Palette colors</label><span id="autoTraceColorsValue" class="size-readout">5</span></div>
+                    <input type="range" id="autoTraceColorsSlider" min="2" max="12" value="5" step="1">
+                </div>
+                <div class="auto-trace-slider-field">
+                    <div class="brush-opt-head"><label for="autoTraceSensitivitySlider">Edge sensitivity</label><span id="autoTraceSensitivityValue" class="size-readout">48%</span></div>
+                    <input type="range" id="autoTraceSensitivitySlider" min="10" max="95" value="48" step="1">
+                </div>
+                <div class="auto-trace-slider-field">
+                    <div class="brush-opt-head"><label for="autoTraceSimplifySlider">Simplify</label><span id="autoTraceSimplifyValue" class="size-readout">2px</span></div>
+                    <input type="range" id="autoTraceSimplifySlider" min="0.5" max="6" value="2" step="0.5">
+                </div>
+                <div class="auto-trace-slider-field">
+                    <div class="brush-opt-head"><label for="autoTraceMinLenSlider">Min path length</label><span id="autoTraceMinLenValue" class="size-readout">16px</span></div>
+                    <input type="range" id="autoTraceMinLenSlider" min="4" max="80" value="16" step="2">
+                </div>
+                <div class="auto-trace-slider-field">
+                    <div class="brush-opt-head"><label for="autoTraceBorderSlider">Ignore border</label><span id="autoTraceBorderValue" class="size-readout">4%</span></div>
+                    <input type="range" id="autoTraceBorderSlider" min="0" max="15" value="4" step="1">
+                </div>
+                <div class="modal-field">
+                    <label class="modal-field-label" for="autoTraceStyleSelect">Starting style preset</label>
+                    <select id="autoTraceStyleSelect"></select>
+                </div>
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button id="autoTraceCancelBtn" type="button">Cancel</button>
+            <button id="autoTraceConfirmBtn" type="button">Trace to Layers</button>
         </div>
     </div>
 
@@ -323,6 +445,11 @@
                         <span class="btn-label-hide-md">Ref</span>
                     </button>
                     <input type="file" id="refImageInput" accept="image/*" style="display: none;">
+                    <button id="importSvgBtn" type="button" class="btn-ghost" title="Import SVG file as editable boiling strokes (or drop / Ctrl+V SVG onto canvas)">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                        <span class="btn-label-hide-md">SVG</span>
+                    </button>
+                    <input type="file" id="svgImportFileInput" accept=".svg,image/svg+xml" style="display: none;">
                     <span class="header-sep" aria-hidden="true"></span>
                     <button id="helpBtn" type="button" class="btn-ghost help-trigger-btn" title="Help, Quick Guide &amp; Shortcuts (?)" aria-label="Open Help">
                         <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M478-240q21 0 35.5-14.5T528-290q0-21-14.5-35.5T478-340q-21 0-35.5 14.5T428-290q0 21 14.5 35.5T478-240Zm2 160q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Zm4-172q25 0 43.5 16t18.5 40q0 22-13.5 39T502-525q-23 20-40.5 44T444-427q0 14 10.5 23.5T479-394q15 0 25.5-10t13.5-25q4-21 18-37.5t30-31.5q23-22 39.5-48t16.5-58q0-51-41.5-83.5T484-720q-38 0-72.5 16T359-655q-7 12-4.5 25.5T368-609q14 8 29 5t25-17q11-15 27.5-23t34.5-8Z"/></svg>
@@ -337,12 +464,12 @@
                         <button id="viewModeDrawingBtn" class="seg-btn active" title="Show the plain drawing">Drawing</button>
                         <button id="viewModePreviewBtn" class="seg-btn" title="Preview how the current style looks when animated — updates instantly as you edit the style">Style Preview</button>
                     </div>
-                    <div id="previewFrameControls" style="display: none;">
-                        <button id="previewFramePrevBtn" title="Previous preview frame" aria-label="Previous preview frame">
+                    <div id="previewFrameControls" class="is-disabled" aria-disabled="true">
+                        <button id="previewFramePrevBtn" title="Previous preview frame" aria-label="Previous preview frame" disabled>
                             <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z"/></svg>
                         </button>
-                        <span id="previewFrameLabel">Frame 1 / 1</span>
-                        <button id="previewFrameNextBtn" title="Next preview frame" aria-label="Next preview frame">
+                        <span id="previewFrameLabel">Frame 1 / 4</span>
+                        <button id="previewFrameNextBtn" title="Next preview frame" aria-label="Next preview frame" disabled>
                             <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"/></svg>
                         </button>
                     </div>
@@ -379,7 +506,11 @@
                         <option value="apng">APNG</option>
                         <option value="svg">Anim SVG</option>
                         <option value="spritesheet">Sprite Sheet</option>
+                        <option value="spritesheet-json">Sprite + JSON</option>
                     </select>
+                    <button id="copySvgBtn" type="button" class="export-copy-svg-btn" title="Copy optimized embeddable Animated SVG to clipboard" aria-label="Copy embeddable SVG">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360q33 0 56.5 23.5T800-800v480q0 33-23.5 56.5T720-240H360Zm0-80h360v-480H360v480ZM200-80q-33 0-56.5-23.5T120-160v-520q0-17 11.5-28.5T160-720q17 0 28.5 11.5T200-680v520h400q17 0 28.5 11.5T640-120q0 17-11.5 28.5T600-80H200Zm160-240v-480 480Z"/></svg>
+                    </button>
                     <button id="exportBtn" type="button" class="export-run-btn" title="Export animation using selected format and layer options">Export</button>
                 </div>
             </div>
@@ -458,13 +589,64 @@
 
             <!-- Center Drafting Stage -->
             <main id="canvasStage" class="canvas-stage">
-                <div id="brushSizeDrawer" class="tool-size-drawer tool-size-drawer--brush is-open" role="group" aria-label="Brush size">
+                <div id="svgDropOverlay" class="svg-drop-overlay" aria-hidden="true">
+                    <div class="svg-drop-card">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                        <span>Drop SVG to import as boiling strokes</span>
+                    </div>
+                </div>
+                <div id="brushSizeDrawer" class="tool-size-drawer tool-size-drawer--brush is-open" role="group" aria-label="Brush controls">
                     <div class="size-preview-well" aria-hidden="true">
                         <span id="brushSizeDot" class="size-dot"></span>
                     </div>
                     <input type="range" id="brushSize" class="drawer-size-range" min="1" max="50" value="5" title="Brush Size ([ / ])" aria-label="Brush Size">
                     <span class="size-readout"><span id="brushSizeValue">5</span>px</span>
-                    <button id="pressureToggleBtn" type="button" class="drawer-mini-toggle active" title="Stylus pressure sensitivity (pen tablets)" aria-label="Toggle stylus pressure" aria-pressed="true">Pen</button>
+                    <button id="brushOptionsBtn" type="button" class="drawer-icon-toggle" title="Brush options (Stabilizer &amp; Stylus Pressure)" aria-label="Brush options" aria-expanded="false">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-120v-240h80v80h320v80H520v80h-80Zm-320-80v-80h240v80H120Zm160-160v-80H120v-80h160v-80h80v240h-80Zm160-80v-80h400v80H440Zm160-160v-240h80v80h160v80H680v80h-80Zm-480-80v-80h400v80H120Z"/></svg>
+                        <span id="brushOptionsBadge" class="drawer-badge-dot" aria-hidden="true"></span>
+                    </button>
+                </div>
+
+                <div id="brushOptionsPopover" class="brush-options-popover" style="display: none;" role="dialog" aria-label="Brush options">
+                    <div class="pal-header">
+                        <span class="pal-title">Brush Options</span>
+                    </div>
+                    <div class="brush-opt-row">
+                        <div class="brush-opt-head">
+                            <label for="brushSmoothSlider">Stabilizer</label>
+                            <span class="size-readout size-readout--pct"><span id="brushSmoothValue">0</span>%</span>
+                        </div>
+                        <input type="range" id="brushSmoothSlider" class="brush-opt-range" min="0" max="100" value="0" step="5" title="Stroke Stabilizer (0% = raw, 100% = silky smooth)" aria-label="Stroke Stabilizer">
+                    </div>
+                    <div class="brush-opt-toggle-row">
+                        <span class="brush-opt-label">Stylus Pressure</span>
+                        <button id="pressureToggleBtn" type="button" class="drawer-mini-toggle active" title="Stylus pressure sensitivity (pen tablets)" aria-label="Toggle stylus pressure" aria-pressed="true">Pen</button>
+                    </div>
+                    <div class="fill-opt-divider"></div>
+                    <div class="fill-opt-section">
+                        <div class="brush-opt-head">
+                            <span class="brush-opt-label">Draw / Fill Lasso</span>
+                            <button id="brushFillInvertBtn" type="button" class="fill-invert-toggle" title="Invert Fill — fill outside shape as negative space (evenodd)" aria-pressed="false">
+                                <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127l223-220q12-12 28-17.5t32-5.5q16 0 32 5.5t28 17.5l223 220q55 54 87 127T880-480q0 82-31.5 155t-86 127.5q-54.5 54.5-127 86T480-80Zm0-80v-616L242-540q-41 40-61.5 93T160-340q0 129 93 219.5T480-160Z"/></svg>
+                                <span>Invert</span>
+                            </button>
+                        </div>
+                        <div id="brushFillModeGroup" class="fill-mode-tabs" role="group" aria-label="Brush fill mode">
+                            <button type="button" class="active" data-fill-mode="stroke">Stroke</button>
+                            <button type="button" data-fill-mode="fill">Fill</button>
+                            <button type="button" data-fill-mode="both">Both</button>
+                        </div>
+                        <div id="brushFillDetails" class="fill-detail-controls" style="display: none;">
+                            <label class="fill-swatch-field" title="Brush fill color">
+                                <span>Fill</span>
+                                <input type="color" id="brushFillColorInput" value="#e63946" aria-label="Brush fill color">
+                            </label>
+                            <div class="fill-alpha-field">
+                                <input type="range" id="brushFillAlphaSlider" min="5" max="100" value="100" step="5" aria-label="Brush fill opacity">
+                                <span id="brushFillAlphaValue" class="size-readout size-readout--pct">100%</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div id="eraserSizeDrawer" class="tool-size-drawer tool-size-drawer--eraser" role="group" aria-label="Eraser size">
@@ -476,10 +658,11 @@
                 </div>
 
                 <div id="shapeToolDrawer" class="tool-size-drawer tool-size-drawer--shape" role="group" aria-label="Shape tool controls">
-                    <button id="shapePickerToggleBtn" type="button" class="shape-picker-trigger" title="Choose prepared shape" aria-label="Choose shape" aria-expanded="false">
+                    <button id="shapePickerToggleBtn" type="button" class="shape-picker-trigger" title="Choose prepared shape &amp; fill options" aria-label="Choose shape and fill options" aria-expanded="false">
                         <span id="shapeActiveIcon" class="shape-trigger-icon" aria-hidden="true"></span>
                         <span id="shapeActiveLabel" class="shape-trigger-label">Rectangle</span>
                         <svg class="shape-trigger-chevron" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z"/></svg>
+                        <span id="shapeFillBadge" class="drawer-badge-dot" aria-hidden="true"></span>
                     </button>
                     <span class="shape-drawer-sep" aria-hidden="true"></span>
                     <div class="size-preview-well" aria-hidden="true">
@@ -490,7 +673,7 @@
                     <button id="shapeSquareLockBtn" type="button" class="drawer-mini-toggle" title="Lock 1:1 proportions (or hold Shift while dragging)" aria-label="Lock 1:1 proportions" aria-pressed="false">1:1</button>
                 </div>
 
-                <div id="shapePickerPopover" class="shape-picker-popover" style="display: none;" role="dialog" aria-label="Prepared shapes">
+                <div id="shapePickerPopover" class="shape-picker-popover" style="display: none;" role="dialog" aria-label="Prepared shapes and fill options">
                     <div class="pal-header">
                         <span class="pal-title">Shapes</span>
                         <span id="shapeActiveNameReadout" class="shape-active-readout">Rectangle</span>
@@ -503,6 +686,31 @@
                         <button type="button" class="shape-tab" data-shape-category="symbols" role="tab" aria-selected="false">Icons</button>
                     </div>
                     <div id="shapeGrid" class="shape-grid" role="group" aria-label="Shape presets"></div>
+                    <div class="fill-opt-divider"></div>
+                    <div id="shapeFillSection" class="fill-opt-section" role="group" aria-label="Shape fill options">
+                        <div class="brush-opt-head">
+                            <span class="brush-opt-label">Shape Fill</span>
+                            <button id="shapeFillInvertBtn" type="button" class="fill-invert-toggle" title="Invert Fill — fill outside shape as negative space (evenodd)" aria-pressed="false">
+                                <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127l223-220q12-12 28-17.5t32-5.5q16 0 32 5.5t28 17.5l223 220q55 54 87 127T880-480q0 82-31.5 155t-86 127.5q-54.5 54.5-127 86T480-80Zm0-80v-616L242-540q-41 40-61.5 93T160-340q0 129 93 219.5T480-160Z"/></svg>
+                                <span>Invert</span>
+                            </button>
+                        </div>
+                        <div id="shapeFillModeGroup" class="fill-mode-tabs" role="group" aria-label="Shape fill mode">
+                            <button type="button" class="active" data-fill-mode="stroke">Stroke</button>
+                            <button type="button" data-fill-mode="fill">Fill</button>
+                            <button type="button" data-fill-mode="both">Both</button>
+                        </div>
+                        <div id="shapeFillDetails" class="fill-detail-controls" style="display: none;">
+                            <label class="fill-swatch-field" title="Shape fill color">
+                                <span>Fill</span>
+                                <input type="color" id="shapeFillColorInput" value="#e63946" aria-label="Shape fill color">
+                            </label>
+                            <div class="fill-alpha-field">
+                                <input type="range" id="shapeFillAlphaSlider" min="5" max="100" value="100" step="5" aria-label="Shape fill opacity">
+                                <span id="shapeFillAlphaValue" class="size-readout size-readout--pct">100%</span>
+                            </div>
+                        </div>
+                    </div>
                     <div class="shape-footer-hint">Drag on canvas · <kbd>Shift</kbd> 1:1 · <kbd>Alt</kbd> Center</div>
                 </div>
 
@@ -550,6 +758,10 @@
                             <input type="color" id="pathColorInput" value="#000000" aria-label="Selected path color" disabled>
                         </label>
                     </div>
+                    <button id="pathFillBtn" type="button" class="path-icon-btn path-fill-trigger" title="Fill &amp; Close Path options for selected path" aria-label="Selected path fill options" aria-expanded="false" disabled>
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M240-120q-50 0-85-35t-35-85q0-32 14.5-61t42.5-59l63-65 63 65q28 30 42.5 59t14.5 61q0 50-35 85t-85 35Zm250-80q-17 0-28.5-11.5T450-240q0-17 11.5-28.5T490-280h390v80H490Zm-42-226q-23 23-56.5 23T335-426L205-556q-23-23-23-56.5t23-56.5l195-195-64-64 56-56 291 291q23 23 23 56.5T683-570L448-426Zm119-203L456-740 261-545l111 111 195-195Z"/></svg>
+                        <span id="pathFillBadge" class="drawer-badge-dot" aria-hidden="true"></span>
+                    </button>
                     <span class="ref-hud-sep" aria-hidden="true"></span>
                     <div id="pathSizeGroup" class="path-size-group is-disabled" role="group" aria-label="Selected path thickness">
                         <span class="path-bar-label">Size</span>
@@ -582,6 +794,35 @@
                     <span class="ref-hud-sep" aria-hidden="true"></span>
                     <span id="pathSelectionInfo" class="path-selection-badge">No paths</span>
                     <button id="pathDeleteBtn" type="button" class="path-del-btn" title="Delete selected node or path (Del)" disabled>Del</button>
+                </div>
+
+                <div id="pathFillPopover" class="path-fill-popover" style="display: none;" role="dialog" aria-label="Selected path fill and closure">
+                    <div class="pal-header">
+                        <span class="pal-title">Path Fill &amp; Closure</span>
+                        <button id="pathClosedToggleBtn" type="button" class="drawer-mini-toggle" title="Join start and end seamlessly into a closed loop" aria-pressed="false">Closed</button>
+                    </div>
+                    <div id="pathFillModeGroup" class="fill-mode-tabs" role="group" aria-label="Selected path fill mode">
+                        <button type="button" class="active" data-fill-mode="stroke">Stroke</button>
+                        <button type="button" data-fill-mode="fill">Fill</button>
+                        <button type="button" data-fill-mode="both">Both</button>
+                    </div>
+                    <div id="pathFillDetails" class="fill-detail-controls">
+                        <label class="fill-swatch-field" title="Path fill color">
+                            <span>Fill</span>
+                            <input type="color" id="pathFillColorInput" value="#e63946" aria-label="Selected path fill color">
+                        </label>
+                        <div class="fill-alpha-field">
+                            <input type="range" id="pathFillAlphaSlider" min="5" max="100" value="100" step="5" aria-label="Selected path fill opacity">
+                            <span id="pathFillAlphaValue" class="size-readout size-readout--pct">100%</span>
+                        </div>
+                    </div>
+                    <div class="path-fill-actions">
+                        <button id="pathInvertFillBtn" type="button" class="fill-invert-toggle" title="Invert Fill — fill negative space outside this path" aria-pressed="false">
+                            <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127l223-220q12-12 28-17.5t32-5.5q16 0 32 5.5t28 17.5l223 220q55 54 87 127T880-480q0 82-31.5 155t-86 127.5q-54.5 54.5-127 86T480-80Zm0-80v-616L242-540q-41 40-61.5 93T160-340q0 129 93 219.5T480-160Z"/></svg>
+                            <span>Invert Fill</span>
+                        </button>
+                        <button id="pathRemoveFillBtn" type="button" class="path-remove-fill-btn" title="Revert path back to Stroke only (no fill)">No Fill</button>
+                    </div>
                 </div>
 
                 <div id="refSettingsPopover" class="ref-settings-popover" style="display: none;" role="dialog" aria-label="Reference image settings">
@@ -654,6 +895,8 @@
                         <button id="refFlipHBtn" type="button" title="Flip reference horizontally">Flip H</button>
                         <button id="refFlipVBtn" type="button" title="Flip reference vertically">Flip V</button>
                         <button id="refGrayscaleBtn" type="button" title="Show reference in grayscale for easier tracing">B&amp;W</button>
+                        <button id="refContrastBtn" type="button" title="Boost reference contrast for clearer light/shadow tracing">Contrast</button>
+                        <button id="refEdgesBtn" type="button" title="Highlight outlines &amp; edges (Sobel tracing filter)">Edges</button>
                     </div>
                 </div>
 
@@ -662,6 +905,9 @@
                     <input type="range" id="refOpacitySlider" min="5" max="100" value="35" step="1" title="Reference image opacity">
                     <span id="refOpacityValue" class="ref-opacity-readout">35%</span>
                     <span class="ref-hud-sep" aria-hidden="true"></span>
+                    <button id="refAutoTraceBtn" type="button" class="ref-hud-icon-btn" title="Auto-Trace Reference Image into Editable Layers" aria-label="Auto-Trace Reference">
+                        <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="m746-660-48-108-108-48 108-48 48-108 48 108 108 48-108 48-48 108ZM586-420l-34-76-76-34 76-34 34-76 34 76 76 34-76 34-34 76Zm-394 300q-29 0-50.5-21.5T120-192q0-29 21.5-50.5l420-420q21-21 50.5-21t50.5 21l75 75q21 21 21 50.5t-21 50.5l-420 420q-21 21-50.5 21T192-120Zm0-80 282-282-18-18-282 282 18 18Z"/></svg>
+                    </button>
                     <button id="refEditBtn" type="button" class="ref-hud-icon-btn" title="Move, resize, or rotate reference directly on canvas" aria-label="Transform reference image" aria-pressed="false">
                         <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-234v-126q0-17 11.5-28.5T480-400q17 0 28.5 11.5T520-360v125l43-44q12-12 29-12t29 12q12 12 12 29t-12 29L508-108q-6 6-13 8.5T480-97q-8 0-15-2.5t-13-8.5L338-222q-12-12-11.5-28.5T339-279q12-12 28.5-12t28.5 12l44 45ZM235-440l44 43q12 12 12 29t-12 29q-12 12-29 12t-29-12L108-452q-6-6-8.5-13T97-480q0-8 2.5-15t8.5-13l113-113q12-12 28.5-12t28.5 12q12 12 12 28.5T278-564l-44 44h126q17 0 28.5 11.5T400-480q0 17-11.5 28.5T360-440H235Zm491 0H600q-17 0-28.5-11.5T560-480q0-17 11.5-28.5T600-520h125l-44-43q-12-12-12-29t12-29q12-12 29-12t29 12l113 113q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L738-338q-12 12-28 11.5T682-339q-12-12-12-28.5t12-28.5l44-44ZM440-726l-45 45q-12 12-28 12t-28-12q-12-12-12-28.5t12-28.5l113-114q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l114 114q12 12 12 28t-12 28q-12 12-28.5 12T565-682l-45-44v126q0 17-11.5 28.5T480-560q-17 0-28.5-11.5T440-600v-126Z"/></svg>
                     </button>
@@ -731,7 +977,7 @@
                         </button>
                     </div>
 
-                    <ul id="layerList">
+                    <ul id="layerList" role="listbox" aria-label="Layers">
                         <!-- Layers populated by JS -->
                     </ul>
                 </section>
@@ -741,12 +987,12 @@
                     <span class="split-grip" aria-hidden="true"></span>
                 </div>
 
-                <!-- 2. Global Animation Loop Bar (All Layers) -->
+                <!-- 2. Global Animation Loop & Canvas Bar (All Layers) -->
                 <details id="timelinePanel" class="timeline-global-panel">
-                    <summary title="Global playback &amp; loop timing shared by all layers">
+                    <summary title="Global playback, loop timing &amp; canvas texture shared by all layers">
                         <span class="timeline-summary-left">
                             <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M520-496v-144q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640v159q0 8 3 15.5t9 13.5l132 132q11 11 28 11t28-11q11-11 11-28t-11-28L520-496ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-400Zm0 320q133 0 226.5-93.5T800-480q0-133-93.5-226.5T480-800q-133 0-226.5 93.5T160-480q0 133 93.5 226.5T480-160Z"/></svg>
-                            <span>Loop</span>
+                            <span>Canvas &amp; Loop</span>
                             <span class="global-scope-pill">All Layers</span>
                         </span>
                         <span id="timelineSummaryReadout" class="timeline-summary-right">6 FPS · 4f</span>
@@ -775,6 +1021,25 @@
                                 <button id="reseedBoilBtn" type="button" class="btn-compact-icon" title="Generate a new random boil seed" aria-label="New boil seed">
                                     <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M600-160q-17 0-28.5-11.5T560-200q0-17 11.5-28.5T600-240h64l-99-99q-12-12-11.5-28.5T566-396q12-12 28.5-12t28.5 12l97 98v-62q0-17 11.5-28.5T760-400q17 0 28.5 11.5T800-360v160q0 17-11.5 28.5T760-160H600Zm-428-12q-11-11-11-28t11-28l492-492h-64q-17 0-28.5-11.5T560-760q0-17 11.5-28.5T600-800h160q17 0 28.5 11.5T800-760v160q0 17-11.5 28.5T760-560q-17 0-28.5-11.5T720-600v-64L228-172q-11 11-28 11t-28-11Zm-1-560q-11-11-11-28t11-28q11-11 27.5-11t28.5 11l168 167q11 11 11.5 27.5T395-565q-11 11-28 11t-28-11L171-732Z"/></svg>
                                 </button>
+                            </div>
+                        </div>
+
+                        <div class="editor-row">
+                            <label for="canvasTextureSelect" title="Subtle paper grain or CRT overlay applied across the canvas (masked to painted artwork when Alpha is on)">Texture</label>
+                            <select id="canvasTextureSelect">
+                                <option value="none">None</option>
+                                <option value="washi">Washi Paper</option>
+                                <option value="watercolor">Watercolor Paper</option>
+                                <option value="newsprint">Newsprint</option>
+                                <option value="scanlines">CRT Scanlines</option>
+                            </select>
+                        </div>
+
+                        <div id="canvasTextureIntensityRow" class="editor-row" style="display: none;">
+                            <label for="canvasTextureIntensityInput" title="Strength of canvas texture overlay (%)">Tex intensity</label>
+                            <div class="range-container">
+                                <input type="range" id="canvasTextureIntensityInput" min="5" max="100" value="35" step="1">
+                                <input type="number" id="canvasTextureIntensityNumberInput" min="5" max="100" value="35" step="1">
                             </div>
                         </div>
                     </div>
@@ -948,6 +1213,66 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                <!-- Per-Layer Seamless Loop Motion Sub-group -->
+                                <div id="layerMotionCard" class="fx-runner-card">
+                                    <div class="fx-runner-header">
+                                        <label class="fx-runner-title" for="layerMotionPresetSelect" title="Add seamless loopable transform motion (Float, Sway, Pulse, Spin, Orbit) to this layer alongside line boil">
+                                            <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M480-80q-75 0-140.5-28.5t-114-77q-48.5-48.5-77-114T120-440q0-17 11.5-28.5T160-480q17 0 28.5 11.5T200-440q0 117 81.5 198.5T480-160q117 0 198.5-81.5T760-440q0-117-81.5-198.5T480-720h-6l34 34q11 11 11 28t-11 28q-11 11-28 11t-28-11L350-732q-12-12-12-28t12-28l102-102q11-11 28-11t28 11q11 11 11 28t-11 28l-34 34h6q75 0 140.5 28.5t114 77q48.5 48.5 77 114T840-440q0 75-28.5 140.5t-77 114q-48.5 48.5-114 77T480-80Z"/></svg>
+                                            <span>Loop Motion</span>
+                                        </label>
+                                        <select id="layerMotionPresetSelect" class="motion-preset-select" aria-label="Layer loop motion preset">
+                                            <option value="none">None</option>
+                                            <option value="float">Float / Bob</option>
+                                            <option value="sway">Sway</option>
+                                            <option value="pulse">Pulse</option>
+                                            <option value="spin">Spin</option>
+                                            <option value="orbit">Orbit / Drift</option>
+                                        </select>
+                                    </div>
+                                    <div id="layerMotionOptions" class="fx-runner-accordion" data-open="false">
+                                        <div class="fx-runner-body">
+                                            <div id="layerMotionAmountRow" class="editor-row">
+                                                <label id="layerMotionAmountLabel" for="layerMotionAmountInput" title="Motion amplitude (px, degrees, or scale %)">Amount</label>
+                                                <div class="range-container">
+                                                    <input type="range" id="layerMotionAmountInput" min="1" max="80" value="14" step="1">
+                                                    <input type="number" id="layerMotionAmountNumberInput" min="1" max="80" value="14" step="1">
+                                                </div>
+                                            </div>
+                                            <div class="editor-row">
+                                                <label for="layerMotionPhaseInput" title="Starting phase offset in degrees (0–360°) so layers move out of sync">Phase °</label>
+                                                <div class="range-container">
+                                                    <input type="range" id="layerMotionPhaseInput" min="0" max="360" value="0" step="5">
+                                                    <input type="number" id="layerMotionPhaseNumberInput" min="0" max="360" value="0" step="5">
+                                                </div>
+                                            </div>
+                                            <div class="editor-row">
+                                                <label for="layerMotionCyclesInput" title="Number of full seamless cycles per Loop Frames interval">Cycles</label>
+                                                <div class="range-container">
+                                                    <input type="range" id="layerMotionCyclesInput" min="1" max="4" value="1" step="1">
+                                                    <input type="number" id="layerMotionCyclesNumberInput" min="1" max="4" value="1" step="1">
+                                                </div>
+                                            </div>
+                                            <div class="editor-row">
+                                                <label for="layerMotionPivotSelect" title="Origin point for rotation &amp; scale motion">Pivot</label>
+                                                <select id="layerMotionPivotSelect">
+                                                    <option value="layer">Layer center</option>
+                                                    <option value="bottom">Layer bottom</option>
+                                                    <option value="canvas">Canvas center</option>
+                                                </select>
+                                            </div>
+                                            <div id="layerMotionReverseRow" class="editor-row">
+                                                <label for="layerMotionReverseInput" title="Reverse rotation / orbit direction">Reverse</label>
+                                                <div class="toggle-row-control">
+                                                    <label class="toggle-switch">
+                                                        <input type="checkbox" id="layerMotionReverseInput">
+                                                        <span class="toggle-track"></span>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </details>
 
@@ -1073,11 +1398,28 @@
                                 </div>
 
                                 <div class="editor-row">
-                                    <label for="chromaticInput" title="RGB red/cyan chromatic aberration split and digital glitch shift">Chromatic %</label>
+                                    <label for="chromaticInput" title="RGB or print-plate offset passes and optional VHS scan-tears">Chromatic %</label>
                                     <div class="range-container">
                                         <input type="range" id="chromaticRangeInput" min="0" max="100" value="0" step="1">
                                         <input type="number" id="chromaticInput" min="0" max="100" value="0" step="1">
                                     </div>
+                                </div>
+
+                                <div id="chromaticOptionsRow" class="chromatic-options-row" style="display: none;">
+                                    <div class="chromatic-swatches">
+                                        <label class="fill-swatch-field" title="Chromatic / Print Plate A color">
+                                            <span>A</span>
+                                            <input type="color" id="chromaticColorAInput" value="#ff2457" aria-label="Chromatic color A">
+                                        </label>
+                                        <label class="fill-swatch-field" title="Chromatic / Print Plate B color">
+                                            <span>B</span>
+                                            <input type="color" id="chromaticColorBInput" value="#00e5ff" aria-label="Chromatic color B">
+                                        </label>
+                                    </div>
+                                    <label class="svg-import-check-inline" title="Print Mode disables horizontal glitch scan-tears for clean Risograph/CMYK ink offset">
+                                        <input type="checkbox" id="chromaticPrintModeInput">
+                                        <span>Print Mode</span>
+                                    </label>
                                 </div>
 
                                 <div class="editor-row">
@@ -1181,6 +1523,162 @@
                                         <input type="number" id="rotationRandomSeedInput" min="0" max="100" value="0" step="1">
                                     </div>
                                 </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 5: Fill & Pattern -->
+                        <details id="fillPatternGroup" class="param-group">
+                            <summary><span>Fill &amp; Pattern <span id="fillPatternActiveDot" class="param-active-dot" aria-hidden="true"></span></span></summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="fillPatternSelect" title="Pattern drawn inside filled shapes (Solid, Halftone screentone, Hatch, or Cross-Hatch)">Fill pattern</label>
+                                    <select id="fillPatternSelect">
+                                        <option value="solid">Solid Fill</option>
+                                        <option value="halftone">Halftone Dots</option>
+                                        <option value="hatch">Hatching</option>
+                                        <option value="crosshatch">Cross-Hatch</option>
+                                    </select>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="patternSpacingInput" title="Spacing between halftone dots or hatch lines (px)">Spacing</label>
+                                    <div class="range-container">
+                                        <input type="range" id="patternSpacingRangeInput" min="4" max="28" value="10" step="1">
+                                        <input type="number" id="patternSpacingInput" min="4" max="28" value="10" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="patternAngleInput" title="Rotation angle of halftone grid or hatch strokes (degrees)">Angle °</label>
+                                    <div class="range-container">
+                                        <input type="range" id="patternAngleRangeInput" min="0" max="180" value="45" step="1">
+                                        <input type="number" id="patternAngleInput" min="0" max="180" value="45" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="patternSizeInput" title="Dot radius or hatch line thickness (%)">Dot / Wt %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="patternSizeRangeInput" min="15" max="95" value="48" step="1">
+                                        <input type="number" id="patternSizeInput" min="15" max="95" value="48" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="patternBaseTintInput" title="Soft underlying solid color wash behind halftone or hatch lines (%)">Base tint %</label>
+                                    <div class="range-container">
+                                        <input type="range" id="patternBaseTintRangeInput" min="0" max="100" value="0" step="5">
+                                        <input type="number" id="patternBaseTintInput" min="0" max="100" value="0" step="5">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="patternShimmerInput" title="Animate pattern grid subtly per frame (off = crisp screen-locked tone)">Grid shimmer</label>
+                                    <div class="toggle-row-control">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="patternShimmerInput">
+                                            <span class="toggle-track"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="fillOffsetXInput" title="Horizontal print misregistration offset between fill and ink outline (px)">Fill offset X</label>
+                                    <div class="range-container">
+                                        <input type="range" id="fillOffsetXRangeInput" min="-24" max="24" value="0" step="1">
+                                        <input type="number" id="fillOffsetXInput" min="-24" max="24" value="0" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="fillOffsetYInput" title="Vertical print misregistration offset between fill and ink outline (px)">Fill offset Y</label>
+                                    <div class="range-container">
+                                        <input type="range" id="fillOffsetYRangeInput" min="-24" max="24" value="0" step="1">
+                                        <input type="number" id="fillOffsetYInput" min="-24" max="24" value="0" step="1">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 6: Cutout & Shadow -->
+                        <details id="cutoutShadowGroup" class="param-group">
+                            <summary><span>Cutout &amp; Shadow <span id="cutoutShadowActiveDot" class="param-active-dot" aria-hidden="true"></span></span></summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="cutoutWidthInput" title="Crisp die-cut paper sticker border around this layer (px)">Rim width</label>
+                                    <div class="range-container">
+                                        <input type="range" id="cutoutWidthRangeInput" min="0" max="24" value="0" step="1">
+                                        <input type="number" id="cutoutWidthInput" min="0" max="24" value="0" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="cutoutColorInput" title="Die-cut border rim color">Rim color</label>
+                                    <div class="chromatic-swatches">
+                                        <input type="color" id="cutoutColorInput" value="#ffffff" aria-label="Cutout rim color">
+                                        <input type="color" id="shadowColorInput" value="#000000" aria-label="Drop shadow color" title="Drop shadow color">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="shadowXInput" title="Directional drop shadow X offset (px)">Shadow X</label>
+                                    <div class="range-container">
+                                        <input type="range" id="shadowXRangeInput" min="-30" max="30" value="0" step="1">
+                                        <input type="number" id="shadowXInput" min="-30" max="30" value="0" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="shadowYInput" title="Directional drop shadow Y offset (px)">Shadow Y</label>
+                                    <div class="range-container">
+                                        <input type="range" id="shadowYRangeInput" min="-30" max="30" value="0" step="1">
+                                        <input type="number" id="shadowYInput" min="-30" max="30" value="0" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="shadowBlurInput" title="Drop shadow softness blur radius (px)">Shadow blur</label>
+                                    <div class="range-container">
+                                        <input type="range" id="shadowBlurRangeInput" min="0" max="30" value="0" step="1">
+                                        <input type="number" id="shadowBlurInput" min="0" max="30" value="0" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="shadowAlphaInput" title="Drop shadow opacity (0–1)">Shadow op.</label>
+                                    <div class="range-container">
+                                        <input type="range" id="shadowAlphaRangeInput" min="0" max="1" value="0.35" step="0.05">
+                                        <input type="number" id="shadowAlphaInput" min="0" max="1" value="0.35" step="0.05">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Group 7: Retro / Dither -->
+                        <details id="retroDitherGroup" class="param-group">
+                            <summary><span>Retro / Dither <span id="retroDitherActiveDot" class="param-active-dot" aria-hidden="true"></span></span></summary>
+                            <div class="editor-controls">
+                                <div class="editor-row">
+                                    <label for="pixelSizeInput" title="Snap layer to crisp pixel grid block size (1 = off)">Pixel grid</label>
+                                    <div class="range-container">
+                                        <input type="range" id="pixelSizeRangeInput" min="1" max="12" value="1" step="1">
+                                        <input type="number" id="pixelSizeInput" min="1" max="12" value="1" step="1">
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="bayerDitherInput" title="Ordered 4×4 Bayer dithering matrix for retro computer / Obra Dinn shading">4×4 Bayer</label>
+                                    <div class="toggle-row-control">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="bayerDitherInput">
+                                            <span class="toggle-track"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="ditherMonoInput" title="Force pure 1-bit dark/light monochrome dither">1-Bit Mono</label>
+                                    <div class="toggle-row-control">
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" id="ditherMonoInput">
+                                            <span class="toggle-track"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="editor-row">
+                                    <label for="ditherThresholdInput" title="1-bit monochrome cutoff luminance (16–240)">Threshold</label>
+                                    <div class="range-container">
+                                        <input type="range" id="ditherThresholdRangeInput" min="16" max="240" value="128" step="4">
+                                        <input type="number" id="ditherThresholdInput" min="16" max="240" value="128" step="4">
+                                    </div>
+                                </div>
+                                <p class="param-note-hint">Bayer dither applies to raster exports; SVG snaps cleanly to Pixel grid.</p>
                             </div>
                         </details>
                     </div>

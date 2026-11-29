@@ -9,6 +9,7 @@
     let sizeSession = null;
     let sizeFxDebounceId = null;
     let sizeDraftRafId = null;
+    let fillPopoverOpen = false;
     const COLOR_FX_DEBOUNCE_MS = 180;
 
     const HANDLE_CURSORS = {
@@ -225,11 +226,14 @@
         const pe = getPE();
 
         for (let sIdx = strokes.length - 1; sIdx >= 0; sIdx--) {
-            const pts = strokes[sIdx]?.points;
+            const stroke = strokes[sIdx];
+            const pts = stroke?.points;
             if (!pts || pts.length < 2) continue;
             const bias = (sIdx === pe.selectedStrokeIdx) ? 0.85 : 1.0;
-            for (let i = 0; i < pts.length - 1; i++) {
-                const proj = projectPointToSegment(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+            const segCount = (stroke.closed && pts.length >= 3) ? pts.length : (pts.length - 1);
+            for (let i = 0; i < segCount; i++) {
+                const nxt = pts[(i + 1) % pts.length];
+                const proj = projectPointToSegment(x, y, pts[i].x, pts[i].y, nxt.x, nxt.y);
                 if (proj.distSq * bias <= bestDistSq) {
                     bestDistSq = proj.distSq * bias;
                     best = {
@@ -246,8 +250,42 @@
         return best;
     }
 
-    function resamplePolyline(points, targetCount) {
+    function resamplePolyline(points, targetCount, isClosed = false) {
         if (!points || points.length < 2) return App.utils.deepCopy(points || []);
+        if (isClosed && points.length >= 3) {
+            const count = Math.max(3, Math.round(targetCount));
+            const ringPts = points.slice();
+            if (ringPts.length > 3) {
+                const f = ringPts[0], l = ringPts[ringPts.length - 1];
+                if (Math.hypot(l.x - f.x, l.y - f.y) < 0.5) ringPts.pop();
+            }
+            const ring = [...ringPts, ringPts[0]];
+            const cumDist = [0];
+            for (let i = 1; i < ring.length; i++) {
+                cumDist.push(cumDist[i - 1] + Math.hypot(ring[i].x - ring[i - 1].x, ring[i].y - ring[i - 1].y));
+            }
+            const totalLen = cumDist[cumDist.length - 1];
+            if (totalLen < 0.001) return App.utils.deepCopy(ringPts);
+            const hasPressure = ringPts.some((pt) => typeof pt.p === 'number');
+            const out = [];
+            let segIdx = 0;
+            for (let k = 0; k < count; k++) {
+                const targetDist = (totalLen * k) / count;
+                while (segIdx < cumDist.length - 2 && cumDist[segIdx + 1] < targetDist) segIdx++;
+                const segLen = cumDist[segIdx + 1] - cumDist[segIdx];
+                const localT = segLen > 0.0001 ? (targetDist - cumDist[segIdx]) / segLen : 0;
+                const a = ring[segIdx], b = ring[segIdx + 1];
+                const pt = {
+                    x: Number((a.x + (b.x - a.x) * localT).toFixed(2)),
+                    y: Number((a.y + (b.y - a.y) * localT).toFixed(2))
+                };
+                if (hasPressure) {
+                    pt.p = Number((((a.p ?? 1) + ((b.p ?? 1) - (a.p ?? 1)) * localT)).toFixed(3));
+                }
+                out.push(pt);
+            }
+            return out;
+        }
         const count = Math.max(2, Math.round(targetCount));
         if (count === 2) {
             return [{ ...points[0] }, { ...points[points.length - 1] }];
@@ -448,6 +486,9 @@
         if (d.pathDensityMoreBtn) d.pathDensityMoreBtn.disabled = !hasStrokes;
         if (d.pathFlipHBtn) d.pathFlipHBtn.disabled = !hasSel;
         if (d.pathFlipVBtn) d.pathFlipVBtn.disabled = !hasSel;
+        if (d.pathFillBtn) d.pathFillBtn.disabled = !hasSel;
+        if (!hasSel && fillPopoverOpen) toggleFillPopover(false);
+        syncFillPopoverUI();
         if (d.pathRotateCWBtn) d.pathRotateCWBtn.disabled = !hasSel;
         if (d.pathDuplicateBtn) d.pathDuplicateBtn.disabled = !hasSel;
         if (d.pathDeleteBtn) {
@@ -625,6 +666,7 @@
             for (let i = 1; i < pts.length; i++) {
                 ctx.lineTo(pts[i].x, pts[i].y);
             }
+            if (stroke.closed && pts.length >= 3) ctx.closePath();
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
 
@@ -648,18 +690,30 @@
                 ctx.lineWidth = dimLineW;
                 ctx.stroke();
             }
+            if (stroke.filled && !stroke.closed && pts.length >= 3 && (isSel || isHov)) {
+                ctx.beginPath();
+                ctx.moveTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+                ctx.lineTo(pts[0].x, pts[0].y);
+                ctx.setLineDash([4 * inv, 4 * inv]);
+                ctx.strokeStyle = 'rgba(147, 197, 253, 0.65)';
+                ctx.lineWidth = Math.max(1, 1.3 * inv);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
             ctx.restore();
         });
 
         // 2. Highlight hovered segment in Add / Move mode
         if (pe.hoverSegment && (pe.mode === 'add' || pe.mode === 'move')) {
             const hs = pe.hoverSegment;
-            const pts = strokes[hs.strokeIdx]?.points;
-            if (pts && pts[hs.segIdx] && pts[hs.segIdx + 1]) {
+            const hsStroke = strokes[hs.strokeIdx];
+            const pts = hsStroke?.points;
+            const nextPt = pts ? pts[(hs.segIdx + 1) % pts.length] : null;
+            if (pts && pts[hs.segIdx] && nextPt) {
                 ctx.save();
                 ctx.beginPath();
                 ctx.moveTo(pts[hs.segIdx].x, pts[hs.segIdx].y);
-                ctx.lineTo(pts[hs.segIdx + 1].x, pts[hs.segIdx + 1].y);
+                ctx.lineTo(nextPt.x, nextPt.y);
                 ctx.strokeStyle = pe.mode === 'add' ? '#34d399' : '#93c5fd';
                 ctx.lineWidth = selLineW + 0.8 * inv;
                 ctx.stroke();
@@ -793,11 +847,12 @@
         const layer = getActiveLayer();
         if (!layer) return false;
         const stroke = layer.layerHistory[strokeIdx];
-        if (!stroke || !stroke.points || segIdx < 0 || segIdx >= stroke.points.length - 1) return false;
+        const maxSeg = stroke?.closed ? stroke.points.length : (stroke?.points?.length - 1);
+        if (!stroke || !stroke.points || segIdx < 0 || segIdx >= maxSeg) return false;
 
         const beforeHistory = App.utils.deepCopy(layer.layerHistory);
         const a = stroke.points[segIdx];
-        const b = stroke.points[segIdx + 1];
+        const b = stroke.points[(segIdx + 1) % stroke.points.length];
         const newPt = { x: Number(x.toFixed(2)), y: Number(y.toFixed(2)) };
         if (typeof a.p === 'number' || typeof b.p === 'number') {
             newPt.p = Number((((a.p ?? 1) + (b.p ?? 1)) * 0.5).toFixed(3));
@@ -1011,6 +1066,9 @@
         const norm = normalizeHexColor(hex);
         if (normalizeHexColor(stroke.color) === norm) return true;
         stroke.color = norm;
+        if (App.dom.pathColorInput && App.dom.pathColorInput.value.toLowerCase() !== norm) {
+            App.dom.pathColorInput.value = norm;
+        }
         if (colorSession) colorSession.changed = true;
 
         // Lightweight live color feedback while dragging: skip expensive Style Preview FX
@@ -1168,6 +1226,96 @@
         return false;
     }
 
+    function getSelectedStrokeObj() {
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return null;
+        return layer.layerHistory[pe.selectedStrokeIdx] || null;
+    }
+
+    function syncFillPopoverUI() {
+        const d = App.dom;
+        const stroke = getSelectedStrokeObj();
+        const hasSel = Boolean(stroke);
+        const mode = !stroke?.filled ? 'stroke' : (stroke.strokeHidden ? 'fill' : 'both');
+
+        if (d.pathFillBadge) {
+            d.pathFillBadge.classList.toggle('is-active', Boolean(hasSel && (stroke.filled || stroke.closed)));
+        }
+        if (d.pathClosedToggleBtn) {
+            d.pathClosedToggleBtn.disabled = !hasSel;
+            d.pathClosedToggleBtn.classList.toggle('active', Boolean(stroke?.closed));
+            d.pathClosedToggleBtn.setAttribute('aria-pressed', String(Boolean(stroke?.closed)));
+        }
+        if (d.pathFillModeGroup) {
+            d.pathFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.disabled = !hasSel;
+                btn.classList.toggle('active', hasSel && btn.dataset.fillMode === mode);
+            });
+        }
+        if (d.pathFillDetails) {
+            d.pathFillDetails.style.display = (hasSel && mode !== 'stroke') ? 'flex' : 'none';
+        }
+        if (d.pathFillColorInput) {
+            d.pathFillColorInput.disabled = !hasSel || mode === 'stroke';
+            if (hasSel) {
+                d.pathFillColorInput.value = normalizeHexColor(stroke.fillColor || stroke.color);
+            }
+        }
+        const alphaPct = hasSel ? Math.round((typeof stroke.fillAlpha === 'number' ? stroke.fillAlpha : 1) * 100) : 100;
+        if (d.pathFillAlphaSlider) {
+            d.pathFillAlphaSlider.disabled = !hasSel || mode === 'stroke';
+            d.pathFillAlphaSlider.value = String(alphaPct);
+        }
+        if (d.pathFillAlphaValue) {
+            d.pathFillAlphaValue.textContent = `${alphaPct}%`;
+        }
+        if (d.pathInvertFillBtn) {
+            d.pathInvertFillBtn.disabled = !hasSel || mode === 'stroke';
+            d.pathInvertFillBtn.classList.toggle('active', Boolean(stroke?.filled && stroke?.fillInverted));
+            d.pathInvertFillBtn.setAttribute('aria-pressed', String(Boolean(stroke?.filled && stroke?.fillInverted)));
+        }
+        if (d.pathRemoveFillBtn) {
+            d.pathRemoveFillBtn.disabled = !hasSel || !stroke?.filled;
+        }
+    }
+
+    function toggleFillPopover(forceOpen = null) {
+        const d = App.dom;
+        if (!d.pathFillPopover) return;
+        const stroke = getSelectedStrokeObj();
+        const next = (!isActive() || !stroke)
+            ? false
+            : (forceOpen === null ? !fillPopoverOpen : Boolean(forceOpen));
+        fillPopoverOpen = next;
+        if (App.ui?.setPopoverOpen) {
+            App.ui.setPopoverOpen(d.pathFillPopover, next, 'flex');
+        } else {
+            d.pathFillPopover.style.display = next ? 'flex' : 'none';
+        }
+        if (d.pathFillBtn) {
+            d.pathFillBtn.classList.toggle('active', next);
+            d.pathFillBtn.setAttribute('aria-expanded', String(next));
+        }
+        if (next) syncFillPopoverUI();
+    }
+
+    function updateSelectedPathFill(mutator, toastMsg = null) {
+        if (!isActive()) return false;
+        const layer = getActiveLayer();
+        const pe = getPE();
+        if (!layer || pe.selectedStrokeIdx < 0 || pe.selectedStrokeIdx >= layer.layerHistory.length) return false;
+        const stroke = layer.layerHistory[pe.selectedStrokeIdx];
+        if (!stroke) return false;
+
+        const beforeHistory = App.utils.deepCopy(layer.layerHistory);
+        mutator(stroke);
+        commitLayerChange(beforeHistory);
+        syncFillPopoverUI();
+        if (toastMsg) App.ui?.showToast?.(toastMsg);
+        return true;
+    }
+
     function setSelectedPathSize(rawSize, recordHistory = true) {
         if (!isActive()) return false;
         const layer = getActiveLayer();
@@ -1225,21 +1373,24 @@
         densitySession.percent = pct;
         densitySession.changed = true;
 
+        const MAX_DENSITY_NODES = 300;
         densitySession.targetIndices.forEach((sIdx) => {
             const origStroke = densitySession.beforeHistory[sIdx];
             const liveStroke = layer.layerHistory[sIdx];
             if (!origStroke || !liveStroke) return;
+            if (pct === 100) {
+                liveStroke.points = App.utils.deepCopy(origStroke.points);
+                return;
+            }
             const origCount = origStroke.points.length;
             let nextCount;
             if (pct < 100) {
                 nextCount = Math.max(2, Math.round(2 + (origCount - 2) * (pct / 100)));
-            } else if (pct > 100) {
-                const extra = Math.max(1, Math.round((origCount - 1) * ((pct - 100) / 100)));
-                nextCount = origCount + extra;
             } else {
-                nextCount = origCount;
+                const extra = Math.max(1, Math.round((origCount - 1) * ((pct - 100) / 100)));
+                nextCount = Math.min(MAX_DENSITY_NODES, Math.max(origCount, origCount + extra));
             }
-            liveStroke.points = resamplePolyline(origStroke.points, nextCount);
+            liveStroke.points = resamplePolyline(origStroke.points, nextCount, Boolean(origStroke.closed));
         });
 
         validateSelection();
@@ -1260,6 +1411,12 @@
         if (session.changed && session.percent !== 100) {
             commitLayerChange(session.beforeHistory);
         } else {
+            const layer = getActiveLayer();
+            if (layer && layer.id === session.layerId && session.changed) {
+                layer.layerHistory = App.utils.deepCopy(session.beforeHistory);
+                validateSelection();
+                App.renderer.updateCanvasView();
+            }
             syncToolbarUI();
             renderOverlay();
         }
@@ -1287,7 +1444,7 @@
                 nextCount = Math.min(300, (cur - 1) * 2 + 1);
             }
             if (nextCount !== cur) {
-                stroke.points = resamplePolyline(stroke.points, nextCount);
+                stroke.points = resamplePolyline(stroke.points, nextCount, Boolean(stroke.closed));
                 modified = true;
             }
         });
@@ -1574,8 +1731,25 @@
                 const moveWholeStroke = dragState.type === 'stroke' || e.shiftKey;
                 if (!moveWholeStroke) {
                     const origPt = dragState.origPoints[dragState.nodeIdx];
-                    stroke.points[dragState.nodeIdx].x = Number((origPt.x + dx).toFixed(2));
-                    stroke.points[dragState.nodeIdx].y = Number((origPt.y + dy).toFixed(2));
+                    const nx = Number((origPt.x + dx).toFixed(2));
+                    const ny = Number((origPt.y + dy).toFixed(2));
+                    stroke.points[dragState.nodeIdx].x = nx;
+                    stroke.points[dragState.nodeIdx].y = ny;
+                    // Weld coincident start/end nodes if a legacy closed stroke kept a duplicate tail vertex
+                    if (stroke.closed && stroke.points.length >= 3) {
+                        const lastIdx = stroke.points.length - 1;
+                        const oFirst = dragState.origPoints[0];
+                        const oLast = dragState.origPoints[lastIdx];
+                        if (Math.hypot(oLast.x - oFirst.x, oLast.y - oFirst.y) < 0.5) {
+                            if (dragState.nodeIdx === 0) {
+                                stroke.points[lastIdx].x = nx;
+                                stroke.points[lastIdx].y = ny;
+                            } else if (dragState.nodeIdx === lastIdx) {
+                                stroke.points[0].x = nx;
+                                stroke.points[0].y = ny;
+                            }
+                        }
+                    }
                 } else {
                     for (let i = 0; i < stroke.points.length; i++) {
                         stroke.points[i].x = Number((dragState.origPoints[i].x + dx).toFixed(2));
@@ -1737,6 +1911,87 @@
         if (d.pathRotateCWBtn) d.pathRotateCWBtn.addEventListener('click', () => rotateSelectedPath(90));
         if (d.pathDuplicateBtn) d.pathDuplicateBtn.addEventListener('click', duplicateSelectedPath);
         if (d.pathDeleteBtn) d.pathDeleteBtn.addEventListener('click', deleteSelected);
+        if (d.pathFillBtn) {
+            d.pathFillBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleFillPopover();
+            });
+        }
+        if (d.pathClosedToggleBtn) {
+            d.pathClosedToggleBtn.addEventListener('click', () => {
+                updateSelectedPathFill((s) => {
+                    s.closed = !s.closed;
+                    if (s.closed && s.points.length >= 4) {
+                        const f = s.points[0], l = s.points[s.points.length - 1];
+                        if (Math.hypot(l.x - f.x, l.y - f.y) < 0.5) s.points.pop();
+                    }
+                });
+            });
+        }
+        if (d.pathFillModeGroup) {
+            d.pathFillModeGroup.querySelectorAll('button[data-fill-mode]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const mode = btn.dataset.fillMode || 'stroke';
+                    updateSelectedPathFill((s) => {
+                        if (mode === 'stroke') {
+                            delete s.filled;
+                            delete s.strokeHidden;
+                            delete s.fillInverted;
+                        } else {
+                            s.filled = true;
+                            if (!s.fillColor) s.fillColor = normalizeHexColor(s.color);
+                            if (typeof s.fillAlpha !== 'number') s.fillAlpha = 1;
+                            if (mode === 'fill') s.strokeHidden = true;
+                            else delete s.strokeHidden;
+                        }
+                    });
+                });
+            });
+        }
+        if (d.pathFillColorInput) {
+            d.pathFillColorInput.addEventListener('change', (e) => {
+                const hex = normalizeHexColor(e.target.value);
+                updateSelectedPathFill((s) => {
+                    s.filled = true;
+                    s.fillColor = hex;
+                });
+            });
+        }
+        if (d.pathFillAlphaSlider) {
+            d.pathFillAlphaSlider.addEventListener('input', () => {
+                if (d.pathFillAlphaValue) d.pathFillAlphaValue.textContent = `${d.pathFillAlphaSlider.value}%`;
+            });
+            d.pathFillAlphaSlider.addEventListener('change', (e) => {
+                const pct = Math.max(5, Math.min(100, parseInt(e.target.value, 10) || 100));
+                updateSelectedPathFill((s) => {
+                    s.filled = true;
+                    s.fillAlpha = pct / 100;
+                });
+            });
+        }
+        if (d.pathInvertFillBtn) {
+            d.pathInvertFillBtn.addEventListener('click', () => {
+                updateSelectedPathFill((s) => {
+                    if (!s.filled) return;
+                    if (s.fillInverted) delete s.fillInverted;
+                    else s.fillInverted = true;
+                });
+            });
+        }
+        if (d.pathRemoveFillBtn) {
+            d.pathRemoveFillBtn.addEventListener('click', () => {
+                updateSelectedPathFill((s) => {
+                    delete s.filled;
+                    delete s.strokeHidden;
+                    delete s.fillInverted;
+                }, 'Removed path fill');
+            });
+        }
+        document.addEventListener('pointerdown', (e) => {
+            if (!fillPopoverOpen) return;
+            if (d.pathFillPopover?.contains(e.target) || d.pathFillBtn?.contains(e.target)) return;
+            toggleFillPopover(false);
+        });
 
         if (d.pathColorInput) {
             d.pathColorInput.addEventListener('pointerdown', () => {
@@ -1843,7 +2098,12 @@
         rotateSelectedPath,
         duplicateSelectedPath,
         setSelectedPathColor,
+        previewSelectedPathColor,
+        finishColorSession,
         setSelectedPathSize,
+        toggleFillPopover,
+        syncFillPopoverUI,
+        updateSelectedPathFill,
         commitConnectPath,
         handleKeyDown
     };

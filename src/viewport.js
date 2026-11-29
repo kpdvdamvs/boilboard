@@ -139,6 +139,9 @@
         if (vp.spacePressed === pressed) return;
         vp.spacePressed = pressed;
         updateStageCursor();
+        if (!pressed) {
+            App.drawing?.restoreCustomCursorIfInside?.();
+        }
     }
 
     App.viewport = {

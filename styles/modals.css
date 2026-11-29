@@ -90,6 +90,12 @@
 .studio-toast.tone-amber::before {
     background-color: var(--amber);
 }
+.studio-toast.tone-danger {
+    border-color: var(--danger-border);
+}
+.studio-toast.tone-danger::before {
+    background-color: var(--danger);
+}
 .studio-toast.is-open {
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
@@ -111,7 +117,7 @@
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
     pointer-events: none;
     display: none;
-    z-index: 10000;
+    z-index: 40;
     transform: translate(-50%, -50%);
     transition: width 0.04s ease-out, height 0.04s ease-out;
 }
@@ -332,6 +338,54 @@
     justify-content: flex-end;
     gap: 8px;
 }
+.new-modal-open-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+.new-modal-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: lowercase;
+}
+.new-modal-divider::before,
+.new-modal-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: var(--border-subtle);
+}
+.new-modal-quick-open {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.modal-load-btn {
+    height: 34px;
+    padding: 0 12px;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    justify-content: center;
+}
+.modal-load-btn svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.modal-load-btn:hover:not(:disabled) {
+    background-color: var(--bg-control);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
 .modal-actions button {
     height: 34px;
     padding: 0 16px;
@@ -339,7 +393,8 @@
 }
 #createNewCanvasBtn,
 #confirmModalOkBtn,
-#styleNameSaveBtn {
+#styleNameSaveBtn,
+#svgImportConfirmBtn {
     background-color: var(--accent);
     border-color: rgba(255, 255, 255, 0.14);
     color: #ffffff;
@@ -347,8 +402,46 @@
 }
 #createNewCanvasBtn:hover:not(:disabled),
 #confirmModalOkBtn:hover:not(:disabled),
-#styleNameSaveBtn:hover:not(:disabled) {
+#styleNameSaveBtn:hover:not(:disabled),
+#svgImportConfirmBtn:hover:not(:disabled) {
     background-color: var(--accent-hover);
+}
+.svg-import-modal {
+    width: 420px;
+}
+.svg-import-summary {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: var(--font-mono);
+}
+.svg-import-width-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.svg-import-check-inline,
+.svg-import-check-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+.svg-import-range-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.svg-import-range-row input[type="range"] {
+    flex: 1;
 }
 
 /* --- Help Modal --- */
@@ -651,5 +744,64 @@
     .help-shortcuts-grid,
     .help-fx-grid {
         grid-template-columns: 1fr;
+    }
+}
+
+/* --- Auto-Trace Reference Modal --- */
+.auto-trace-modal {
+    width: 620px;
+    max-width: calc(100vw - 28px);
+}
+.auto-trace-layout {
+    display: grid;
+    grid-template-columns: 276px 1fr;
+    gap: 18px;
+    align-items: start;
+}
+.auto-trace-preview-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+#autoTracePreviewCanvas {
+    width: 276px;
+    height: 276px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background-color: var(--bg-input);
+    display: block;
+}
+.auto-trace-summary {
+    margin: 0;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    text-align: center;
+}
+.auto-trace-controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.auto-trace-slider-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.auto-trace-slider-field input[type="range"] {
+    width: 100%;
+    margin: 0;
+}
+@media (max-width: 660px) {
+    .auto-trace-layout {
+        grid-template-columns: 1fr;
+    }
+    .auto-trace-preview-col {
+        align-items: center;
+    }
+    #autoTracePreviewCanvas {
+        width: 220px;
+        height: 220px;
     }
 }
